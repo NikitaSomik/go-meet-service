@@ -65,5 +65,11 @@ ended the meeting itself.
   its timer or its creator.
 - The timer lives in Meet's memory: one instance. A second instance would need the sweep
   to run on a schedule or a lock on the meeting.
-- Revisit when meetings are scheduled, when a rule needs to know who is in the room, or
-  when Meet runs as more than one instance.
+- A meeting is looked up before the monolith is asked about its reader. So while the
+  monolith does not answer, a meeting that exists answers `503` and an id no meeting has
+  answers `404`: for that time an answer tells whether an id exists. Accepted, because an
+  id is a UUIDv7 that cannot be guessed, and the other way round every mistyped id would
+  cost a call to the monolith.
+- Revisit when meetings are scheduled, when a rule needs to know who is in the room, when
+  Meet runs as more than one instance, or when meeting ids are listed anywhere a
+  non-member can see them.
