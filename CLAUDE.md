@@ -85,8 +85,9 @@ it). PostgreSQL and LiveKit run in Docker: `make up` first. `make help` lists th
   dependency only for what it cannot do well (the PostgreSQL driver, LiveKit's SDK). A new
   dependency is agreed with Nikita before `go get`.
 - Layout: `cmd/meet` wires the service; `internal/<package>` holds the rest, one package
-  per concern (`httpapi`, `meeting`, `postgres`, `livekit`, `monolith`, `config`). The
-  domain package imports no adapter; adapters import the domain.
+  per concern (`httpapi`, `accesstoken`, `meeting`, `postgres`, `livekit`, `monolith`,
+  `config`); `migrations/` holds the SQL files. The domain package imports no adapter;
+  adapters import the domain.
 - `context.Context` is the first parameter of anything that does I/O or may block, and is
   never stored in a struct.
 - Errors are returned, not logged and returned. Wrapped with `%w` and the operation that
@@ -97,9 +98,9 @@ it). PostgreSQL and LiveKit run in Docker: `make up` first. `make help` lists th
 - An interface is declared where it is used, holds the methods that consumer calls and no
   more, and has a real second implementation or a test fake. A constructor returns the
   concrete type.
-- No global state: no package-level variables other than sentinel errors and constants, no
-  `init()`. Configuration comes from the environment once, in `config`, and is passed
-  down; nothing else reads `os.Getenv`.
+- No global state: no package-level variables other than sentinel errors, constants and
+  the `embed.FS` of the migrations, no `init()`. Configuration comes from the environment
+  once, in `config`, and is passed down; nothing else reads `os.Getenv`.
 - Time comes from a clock that is passed in where a test needs to control it; nothing
   sleeps in a test.
 - A goroutine has an owner who stops it and waits for it; a shared value is guarded or
