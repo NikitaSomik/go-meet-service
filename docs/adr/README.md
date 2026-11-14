@@ -39,4 +39,4 @@ Statuses:
 |---|---|---|---|
 | [0001](0001-livekit-carries-the-media-behind-a-port.md) | LiveKit carries the media, behind a port that speaks of meetings | proposed | — |
 | [0002](0002-a-meeting-is-open-then-ended.md) | A meeting is open, then ended, and its end is learnt from LiveKit's signed webhook | proposed | — |
-| [0003](0003-migrations-are-sql-files-applied-by-meet-migrate.md) | Migrations are SQL files in the binary, applied by `meet migrate`, not when Meet starts | accepted | — |
+| [0003](0003-migrations-are-sql-files-applied-by-meet-migrate.md) | Migrations are SQL files in the binary, applied by `meet migrate`, not when Meet starts | accepted | 2026-11-14 |

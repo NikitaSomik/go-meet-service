@@ -1,8 +1,8 @@
 # 0003. Migrations are SQL files in the binary, applied by `meet migrate`, not when Meet starts
 
 - Status: accepted
-- Date: YYYY-MM-DD — when the decision reached `main`, taken from git history
-- Implemented in: #PR
+- Date: 2026-11-14
+- Implemented in: #4
 
 ## Context
 
