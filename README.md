@@ -19,6 +19,7 @@ Meet's own records are in [docs/adr](docs/adr/README.md):
 |---|---|---|
 | How does Meet use LiveKit? | Through a port in Meet's words, with one adapter on LiveKit's SDK; one room per meeting, created on the first join | [0001](docs/adr/0001-livekit-carries-the-media-behind-a-port.md) |
 | When is a meeting over? | It is `open`, then `ended` for good: by its creator, by its time limit, or when LiveKit reports that its room has finished | [0002](docs/adr/0002-a-meeting-is-open-then-ended.md) |
+| How does the database change? | By SQL files built into the binary and applied by `meet migrate` before a new version serves; Meet does not migrate when it starts | [0003](docs/adr/0003-migrations-are-sql-files-applied-by-meet-migrate.md) |
 
 The words are in the [glossary](GLOSSARY.md).
 
@@ -48,26 +49,59 @@ flowchart LR
 
 ## What is here now
 
-The skeleton: the service starts, answers `GET /health`, and runs with its database and
-LiveKit in Docker. The meeting endpoints come next.
+A member starts a meeting and members read it. Joining a meeting and ending it come next.
 
-- `GET /health` answers `200` when the database answers and `503` when it does not.
-- Meet is configured by environment variables only. Each is required, and a missing one
-  stops Meet at start with a message that names it:
+| Endpoint | What it does |
+|---|---|
+| `POST /api/v1/meetings` | Starts a meeting in the workspace of `{"workspace_id": "…"}` for a member who holds `host_meetings`, with the plan's limits fixed at that moment: `201` |
+| `GET /api/v1/meetings/{id}` | Gives the meeting to a member of its workspace: `200` |
+| `GET /health` | `200` when the database answers, `503` when it does not |
 
-  | Variable | What it is |
-  |---|---|
-  | `LISTEN_ADDR` | The address Meet listens on, such as `:8080` |
-  | `DATABASE_URL` | Meet's PostgreSQL database, `postgres://user:password@host:5432/meet` |
+The meeting endpoints are described in [docs/openapi.json](docs/openapi.json), written by
+hand: the standard library's router generates none. They refuse the way the monolith does,
+with a JSON:API error document:
+
+| Status | When |
+|---|---|
+| `401` | No `access_token` cookie, or a token that is expired, forged or not signed with RS256 |
+| `403` | A member without `host_meetings` starts a meeting |
+| `404` | The workspace or the meeting does not exist, or the user is not a member of it; the two are not told apart |
+| `422` | `workspace_id` is missing, empty or not a UUID |
+| `503` | The monolith is down, slow (2 seconds) or answers something unexpected: Meet never guesses a permission |
+
+Meet is configured by environment variables only. Each is required, and a missing one
+stops Meet at start with a message that names it:
+
+| Variable | What it is |
+|---|---|
+| `LISTEN_ADDR` | The address Meet listens on, such as `:8080` |
+| `DATABASE_URL` | Meet's PostgreSQL database, `postgres://user:password@host:5432/meet` |
+| `ACCESS_TOKEN_PUBLIC_KEY` | The monolith's public key for access tokens: the key itself in PEM, not a path to it |
+| `MONOLITH_URL` | Where Meet reaches the monolith's internal endpoints, such as `http://nginx` |
+| `MONOLITH_SERVICE_TOKEN` | What Meet presents there; the monolith holds the same value as `MEET_SERVICE_TOKEN` |
+
+`meet migrate` brings the database to the newest migration and needs only `DATABASE_URL`.
 
 ## Run it
 
-Docker runs Meet, its PostgreSQL and LiveKit in dev mode:
+Docker runs Meet, its PostgreSQL and LiveKit in dev mode. Meet's three variables about the
+monolith come from `.env.local`, which git ignores; with the monolith checked out beside
+this repository:
 
 ```sh
+{
+  echo "ACCESS_TOKEN_PUBLIC_KEY=\"$(cat ../symfony-todo-app/config/jwt/public.pem)\""
+  echo "MONOLITH_URL=http://host.docker.internal"
+  echo "MONOLITH_SERVICE_TOKEN=$(grep '^MEET_SERVICE_TOKEN=' ../symfony-todo-app/.env.local | cut -d= -f2-)"
+} > .env.local
 make up
 curl -i http://127.0.0.1:8081/health
 ```
+
+`make up` applies the migrations before Meet starts. Without `.env.local` the database and
+LiveKit still run, which is all the tests need, and Meet keeps restarting with a log line
+that names the missing variables. Running the monolith and Meet as one stack, behind one
+nginx, is the monolith's side of the work.
 
 | Service | Address on the host | Change the port with |
 |---|---|---|
@@ -78,7 +112,7 @@ curl -i http://127.0.0.1:8081/health
 ## Work on it
 
 Go runs on the host, at the version `go.mod` names; the tests need the database of
-`make up`.
+`make up` and migrate it themselves.
 
 ```sh
 make test      # the tests, with the race detector
