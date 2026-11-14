@@ -9,6 +9,17 @@ how long, and keeps track of the meetings that ran. The media never passes throu
 Like the monolith, the project is about the decisions behind it: each one is written down
 with the alternatives that lost and what the choice costs.
 
+## Decisions
+
+Meet's own records are in [docs/adr](docs/adr/README.md):
+
+| Question | Answer | Record |
+|---|---|---|
+| How does Meet use LiveKit? | Through a port in Meet's words, with one adapter on LiveKit's SDK; one room per meeting, created on the first join | [0001](docs/adr/0001-livekit-carries-the-media-behind-a-port.md) |
+| When is a meeting over? | It is `open`, then `ended` for good: by its creator, by its time limit, or when LiveKit reports that its room has finished | [0002](docs/adr/0002-a-meeting-is-open-then-ended.md) |
+
+The words are in the [glossary](GLOSSARY.md).
+
 ## Where Meet stands
 
 ```mermaid
