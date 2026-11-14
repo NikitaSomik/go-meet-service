@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# Quick checks over what this branch changed, committed or not: `make verify-fast`; the Stop
+# hook runs it before Claude finishes. `make verify` runs everything CI runs.
+#
+# Besides formatting, vet, lint and the tests, it refuses what would hide a problem instead
+# of fixing it: a new //nolint or skipped test, and a changed migration that is already on
+# main.
+set -uo pipefail
+cd "$(dirname "$0")/.."
+
+if ! command -v go >/dev/null; then
+    echo "Go is not installed; see the README." >&2
+    exit 2
+fi
+
+base=$(git merge-base HEAD origin/main 2>/dev/null || echo HEAD)
+
+changed=()
+gofiles=()
+while IFS= read -r file; do
+    [ -f "$file" ] || continue
+    changed+=("$file")
+    case "$file" in *.go) gofiles+=("$file") ;; esac
+done < <({ git diff --name-only --diff-filter=ACMR "$base"; git ls-files --others --exclude-standard; } | sort -u)
+
+if [ ${#changed[@]} -eq 0 ]; then
+    echo "Nothing changed; nothing to check."
+    exit 0
+fi
+
+failed=()
+step() {
+    local name=$1
+    shift
+    echo "==> $name"
+    if ! "$@"; then
+        failed+=("$name")
+    fi
+}
+
+no_new_suppressions() {
+    local found
+    found=$({
+        git diff -U0 "$base" -- '*.go' | grep -E '^\+[^+]'
+        git ls-files --others --exclude-standard -- '*.go' | xargs -r cat
+    } | grep -E '//\s*nolint|\bt\.Skip(Now|f)?\(')
+    if [ -n "$found" ]; then
+        echo "$found"
+        echo "Fix the cause instead of silencing the linter or skipping a test."
+        return 1
+    fi
+}
+
+released_migrations_untouched() {
+    local touched
+    touched=$(git diff --name-only --diff-filter=MD "$base" -- migrations/)
+    if [ -n "$touched" ]; then
+        echo "$touched"
+        echo "These migrations are already on main and may have run. Write a new migration instead."
+        return 1
+    fi
+}
+
+formatted() {
+    local unformatted
+    unformatted=$(gofmt -l "${gofiles[@]}")
+    if [ -n "$unformatted" ]; then
+        echo "$unformatted"
+        echo "Run 'make fmt'."
+        return 1
+    fi
+}
+
+step "no new nolint or skipped tests" no_new_suppressions
+step "released migrations untouched" released_migrations_untouched
+
+if [ ${#gofiles[@]} -gt 0 ] || printf '%s\n' "${changed[@]}" | grep -qE '^go\.(mod|sum)$'; then
+    [ ${#gofiles[@]} -gt 0 ] && step "formatting" formatted
+    step "vet" go vet ./...
+    step "lint" make --no-print-directory lint LINT_FLAGS="--new-from-rev=$base"
+    step "tests" make --no-print-directory test
+fi
+
+if [ ${#failed[@]} -gt 0 ]; then
+    echo
+    echo "Failed: ${failed[*]}"
+    exit 1
+fi
+
+echo
+echo "All quick checks passed. Run 'make verify' for everything CI runs."
