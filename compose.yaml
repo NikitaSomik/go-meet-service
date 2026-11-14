@@ -2,11 +2,25 @@ services:
   meet:
     build: .
     restart: unless-stopped
+    env_file:
+      - path: .env.local
+        required: false
     environment:
       LISTEN_ADDR: ":8080"
       DATABASE_URL: postgres://meet:secret@db:5432/meet?sslmode=disable
     ports:
       - "127.0.0.1:${MEET_HOST_PORT:-8081}:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
+  migrate:
+    build: .
+    command: ["migrate"]
+    environment:
+      DATABASE_URL: postgres://meet:secret@db:5432/meet?sslmode=disable
     depends_on:
       db:
         condition: service_healthy
