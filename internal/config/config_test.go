@@ -1,6 +1,13 @@
 package config_test
 
 import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
+	"encoding/pem"
+	"maps"
 	"strings"
 	"testing"
 
@@ -14,18 +21,115 @@ func lookupIn(env map[string]string) func(string) (string, bool) {
 	}
 }
 
+// complete is an environment Meet starts with; a test changes the one variable it is about.
+func complete(t *testing.T, changed map[string]string) map[string]string {
+	t.Helper()
+
+	env := map[string]string{
+		"LISTEN_ADDR":             ":8080",
+		"DATABASE_URL":            "postgres://meet:secret@db:5432/meet",
+		"ACCESS_TOKEN_PUBLIC_KEY": publicKeyPEM(t, &newRSAKey(t).PublicKey),
+		"MONOLITH_URL":            "http://nginx",
+		"MONOLITH_SERVICE_TOKEN":  "meet-service-token-for-tests",
+	}
+	maps.Copy(env, changed)
+	return env
+}
+
+func newRSAKey(t *testing.T) *rsa.PrivateKey {
+	t.Helper()
+
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatalf("generate a key: %v", err)
+	}
+	return key
+}
+
+func publicKeyPEM(t *testing.T, key any) string {
+	t.Helper()
+
+	der, err := x509.MarshalPKIXPublicKey(key)
+	if err != nil {
+		t.Fatalf("encode the public key: %v", err)
+	}
+	return string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}))
+}
+
 func TestFromEnvReadsEveryVariable(t *testing.T) {
-	cfg, err := config.FromEnv(lookupIn(map[string]string{
-		"LISTEN_ADDR":  ":8080",
-		"DATABASE_URL": "postgres://meet:secret@db:5432/meet",
-	}))
+	key := newRSAKey(t)
+
+	cfg, err := config.FromEnv(lookupIn(complete(t, map[string]string{
+		"ACCESS_TOKEN_PUBLIC_KEY": publicKeyPEM(t, &key.PublicKey),
+	})))
 	if err != nil {
 		t.Fatalf("FromEnv: %v", err)
 	}
 
-	want := config.Config{ListenAddr: ":8080", DatabaseURL: "postgres://meet:secret@db:5432/meet"}
-	if cfg != want {
-		t.Errorf("got %+v, want %+v", cfg, want)
+	if cfg.ListenAddr != ":8080" {
+		t.Errorf("got ListenAddr %q, want :8080", cfg.ListenAddr)
+	}
+	if cfg.DatabaseURL != "postgres://meet:secret@db:5432/meet" {
+		t.Errorf("got DatabaseURL %q", cfg.DatabaseURL)
+	}
+	if !key.PublicKey.Equal(cfg.AccessTokenPublicKey) {
+		t.Error("got another access token public key than the one in the environment")
+	}
+	if got := cfg.MonolithURL.String(); got != "http://nginx" {
+		t.Errorf("got MonolithURL %q, want http://nginx", got)
+	}
+	if cfg.MonolithServiceToken != "meet-service-token-for-tests" {
+		t.Errorf("got MonolithServiceToken %q", cfg.MonolithServiceToken)
+	}
+}
+
+func TestFromEnvRefusesAValueThatIsNotWhatItsVariableHolds(t *testing.T) {
+	ecdsaKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatalf("generate a key: %v", err)
+	}
+	privateKey := string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(newRSAKey(t))}))
+
+	cases := map[string]struct {
+		variable string
+		value    string
+	}{
+		"a public key that is not PEM":         {"ACCESS_TOKEN_PUBLIC_KEY", "config/jwt/public.pem"},
+		"a public key that is not RSA":         {"ACCESS_TOKEN_PUBLIC_KEY", publicKeyPEM(t, &ecdsaKey.PublicKey)},
+		"a private key in place of the public": {"ACCESS_TOKEN_PUBLIC_KEY", privateKey},
+		"a monolith URL without a scheme":      {"MONOLITH_URL", "nginx:8080"},
+		"a monolith URL without a host":        {"MONOLITH_URL", "http://"},
+		"a monolith URL of another scheme":     {"MONOLITH_URL", "ftp://nginx"},
+		"a monolith URL with a query":          {"MONOLITH_URL", "http://nginx?token=meet-service-token-for-tests"},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			_, err := config.FromEnv(lookupIn(complete(t, map[string]string{tc.variable: tc.value})))
+			if err == nil {
+				t.Fatal("got no error")
+			}
+			if !strings.Contains(err.Error(), tc.variable) {
+				t.Errorf("got %q, want it to name %s", err, tc.variable)
+			}
+			if strings.Contains(err.Error(), "PRIVATE KEY") || strings.Contains(err.Error(), "meet-service-token-for-tests") {
+				t.Errorf("got %q, which shows a secret", err)
+			}
+		})
+	}
+}
+
+func TestDatabaseURLFromEnvNeedsOnlyTheDatabaseURL(t *testing.T) {
+	got, err := config.DatabaseURLFromEnv(lookupIn(map[string]string{"DATABASE_URL": "postgres://meet:secret@db:5432/meet"}))
+	if err != nil {
+		t.Fatalf("DatabaseURLFromEnv: %v", err)
+	}
+	if got != "postgres://meet:secret@db:5432/meet" {
+		t.Errorf("got %q", got)
+	}
+
+	_, err = config.DatabaseURLFromEnv(lookupIn(map[string]string{}))
+	if err == nil || !strings.Contains(err.Error(), "missing required environment variables: DATABASE_URL") {
+		t.Errorf("got %v, want it to name DATABASE_URL as missing", err)
 	}
 }
 
@@ -45,6 +149,10 @@ func TestFromEnvRefusesAMissingVariableByName(t *testing.T) {
 		"several at once": {
 			env:  map[string]string{},
 			want: "missing required environment variables: LISTEN_ADDR, DATABASE_URL",
+		},
+		"each of the monolith's": {
+			env:  map[string]string{"LISTEN_ADDR": ":8080", "DATABASE_URL": "postgres://meet@db/meet"},
+			want: "missing required environment variables: ACCESS_TOKEN_PUBLIC_KEY, MONOLITH_URL, MONOLITH_SERVICE_TOKEN",
 		},
 	}
 
