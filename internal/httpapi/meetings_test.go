@@ -122,17 +122,22 @@ func TestStartingAMeetingAnswers404OutsideTheUsersReach(t *testing.T) {
 		assertAnswer(t, got, http.StatusNotFound, errorDocument("404", "Not Found."))
 	})
 
-	t.Run("an id no workspace of the monolith has, without asking it", func(t *testing.T) {
-		t.Parallel()
-		s := newStand(t)
+	for name, id := range map[string]string{
+		"a UUID of another version":    uuid.NewV4().String(),
+		"version 7 of another variant": "019a7c2e-5b1d-7c3a-0f4e-2a6b8c0d1e2f",
+	} {
+		t.Run(name+", which no workspace of the monolith has, without asking it", func(t *testing.T) {
+			t.Parallel()
+			s := newStand(t)
 
-		got := s.startMeeting(t, s.tokenOf(t, owner), `{"workspace_id": "`+uuid.NewV4().String()+`"}`)
+			got := s.startMeeting(t, s.tokenOf(t, owner), `{"workspace_id": "`+id+`"}`)
 
-		assertAnswer(t, got, http.StatusNotFound, errorDocument("404", "Not Found."))
-		if asked := s.monolith.timesAsked(); asked != 0 {
-			t.Errorf("the monolith was asked %d times, want 0", asked)
-		}
-	})
+			assertAnswer(t, got, http.StatusNotFound, errorDocument("404", "Not Found."))
+			if asked := s.monolith.timesAsked(); asked != 0 {
+				t.Errorf("the monolith was asked %d times, want 0", asked)
+			}
+		})
+	}
 }
 
 func TestTheMeetingEndpointsAnswer401WithoutAGoodAccessToken(t *testing.T) {
@@ -408,13 +413,6 @@ func TestReadingAMeetingAnswers200ToAMemberOfItsWorkspace(t *testing.T) {
 		})
 	}
 
-	t.Run("its id in capitals", func(t *testing.T) {
-		t.Parallel()
-
-		got := s.readMeeting(t, s.tokenOf(t, owner), strings.ToUpper(id))
-
-		assertAnswer(t, got, http.StatusOK, want)
-	})
 }
 
 func TestReadingAMeetingKeepsTheLimitsItStartedWith(t *testing.T) {
@@ -462,6 +460,18 @@ func TestReadingAMeetingAnswers404OutsideTheUsersReach(t *testing.T) {
 		assertAnswer(t, got, http.StatusNotFound, notFound)
 	})
 
+	t.Run("its id in capitals, which no meeting has", func(t *testing.T) {
+		t.Parallel()
+		s := newStand(t)
+		workspaceID := newWorkspaceID()
+		s.monolith.memberHas(workspaceID, owner, ownersPermissions, noLimits)
+		id := s.idOfMeetingStartedByOwner(t, workspaceID)
+
+		got := s.readMeeting(t, s.tokenOf(t, owner), strings.ToUpper(id))
+
+		assertAnswer(t, got, http.StatusNotFound, notFound)
+	})
+
 	for name, missing := range map[string]string{
 		"a meeting that does not exist": uuid.NewV7().String(),
 		"an id that is not a UUID":      "the-meeting",
@@ -503,18 +513,42 @@ func TestReadingAMeetingAnswers503WhenTheMonolithDoesNotSay(t *testing.T) {
 func TestAPathTheAPIDoesNotHaveAnswers404AsJSONAPI(t *testing.T) {
 	t.Parallel()
 
-	for name, c := range map[string]call{
-		"an unknown path":                  {method: http.MethodGet, path: "/api/v1/conferences"},
-		"a method a meeting does not take": {method: http.MethodDelete, path: "/api/v1/meetings/" + uuid.NewV7().String()},
+	for name, path := range map[string]string{
+		"an unknown path":        "/api/v1/conferences",
+		"a path below a meeting": "/api/v1/meetings/" + uuid.NewV7().String() + "/recording",
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			s := newStand(t)
 
-			c.accessToken = s.tokenOf(t, owner)
-			got := s.do(t, c)
+			got := s.do(t, call{method: http.MethodGet, path: path, accessToken: s.tokenOf(t, owner)})
 
 			assertAnswer(t, got, http.StatusNotFound, errorDocument("404", "Not Found."))
+		})
+	}
+}
+
+func TestAMethodAPathDoesNotTakeAnswers405AndNamesTheOneItTakes(t *testing.T) {
+	t.Parallel()
+
+	cases := map[string]struct {
+		request   call
+		wantAllow string
+	}{
+		"listing meetings":   {call{method: http.MethodGet, path: "/api/v1/meetings"}, "POST"},
+		"deleting a meeting": {call{method: http.MethodDelete, path: "/api/v1/meetings/" + uuid.NewV7().String()}, "GET"},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := newStand(t)
+
+			got := s.do(t, c.request)
+
+			assertAnswer(t, got, http.StatusMethodNotAllowed, errorDocument("405", "Method Not Allowed."))
+			if allow := got.header.Get("Allow"); allow != c.wantAllow {
+				t.Errorf("got Allow %q, want %q", allow, c.wantAllow)
+			}
 		})
 	}
 }

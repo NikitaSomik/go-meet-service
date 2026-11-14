@@ -7,6 +7,7 @@ import (
 	"mime"
 	"net/http"
 	"strconv"
+	"strings"
 	"uuid"
 
 	"github.com/nikitasomik/go-meet-service/internal/accesstoken"
@@ -66,8 +67,10 @@ func (m *meetings) start(w http.ResponseWriter, r *http.Request, userID meeting.
 }
 
 func (m *meetings) read(w http.ResponseWriter, r *http.Request, userID meeting.UserID) {
-	id, isOne := canonicalUUID(r.PathValue("id"))
-	if !isOne {
+	// An id in capitals is no meeting's, as in the monolith's routes.
+	sent := r.PathValue("id")
+	id, isOne := canonicalUUID(sent)
+	if !isOne || sent != strings.ToLower(sent) {
 		refuse(w, r, m.logger, meeting.ErrNotFound)
 		return
 	}
@@ -81,6 +84,14 @@ func (m *meetings) read(w http.ResponseWriter, r *http.Request, userID meeting.U
 
 func (m *meetings) notFound(w http.ResponseWriter, r *http.Request) {
 	refuse(w, r, m.logger, meeting.ErrNotFound)
+}
+
+// taking answers a path that exists to a method it does not take.
+func (m *meetings) taking(method string) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Allow", method)
+		refuse(w, r, m.logger, errMethodNotAllowed)
+	})
 }
 
 // workspaceIDIn reads `workspace_id` from a plain JSON body; fields Meet does not know

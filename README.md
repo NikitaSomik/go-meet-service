@@ -66,6 +66,7 @@ with a JSON:API error document:
 | `401` | No `access_token` cookie, or a token that is expired, forged or not signed with RS256 |
 | `403` | A member without `host_meetings` starts a meeting |
 | `404` | The workspace or the meeting does not exist, or the user is not a member of it; the two are not told apart |
+| `405` | A path of the API asked with a method it does not take; `Allow` names the one it takes |
 | `422` | `workspace_id` is missing, empty or not a UUID |
 | `503` | The monolith is down, slow (2 seconds) or answers something unexpected: Meet never guesses a permission |
 

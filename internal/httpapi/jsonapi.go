@@ -44,6 +44,7 @@ type errorSource struct {
 
 var (
 	errNoAccessToken      = errors.New("the request carries no access_token cookie")
+	errMethodNotAllowed   = errors.New("the path does not take the request's method")
 	errBodyNotSentAsJSON  = errors.New("the request body is not sent as application/json")
 	errBodyNotAJSONObject = errors.New("the request body is not a JSON object")
 )
@@ -72,6 +73,8 @@ func refusalOf(err error) (status int, refusal errorObject) {
 		return http.StatusForbidden, errorObject{Detail: "Forbidden."}
 	case errors.Is(err, meeting.ErrNotFound):
 		return http.StatusNotFound, errorObject{Detail: "Not Found."}
+	case errors.Is(err, errMethodNotAllowed):
+		return http.StatusMethodNotAllowed, errorObject{Detail: "Method Not Allowed."}
 	case errors.Is(err, meeting.ErrAccessUnknown):
 		return http.StatusServiceUnavailable, errorObject{Detail: "Service Unavailable."}
 	case errors.Is(err, errBodyNotSentAsJSON):
@@ -99,11 +102,27 @@ func refuse(w http.ResponseWriter, r *http.Request, logger *slog.Logger, err err
 
 	switch status {
 	case http.StatusServiceUnavailable:
-		logger.WarnContext(r.Context(), "refused: the monolith did not say what the member may do", "error", err)
+		logMonolithNotSaying(r, logger, err)
 	case http.StatusInternalServerError:
 		logger.ErrorContext(r.Context(), "refused: an error Meet has no answer for", "error", err)
 	}
 	writeDocument(w, r, logger, status, errorDocument{JSONAPI: jsonAPIObject{Version: "1.1"}, Errors: []errorObject{refusal}})
+}
+
+func logMonolithNotSaying(r *http.Request, logger *slog.Logger, err error) {
+	const message = "refused: the monolith did not say what the member may do"
+
+	var unknown *meeting.AccessUnknownError
+	if !errors.As(err, &unknown) {
+		logger.WarnContext(r.Context(), message, "error", err)
+		return
+	}
+	logger.WarnContext(r.Context(), message,
+		"workspace_id", unknown.WorkspaceID.String(),
+		"user_id", int64(unknown.UserID),
+		"waited", unknown.Waited.String(),
+		"error", unknown.Cause,
+	)
 }
 
 func writeDocument(w http.ResponseWriter, r *http.Request, logger *slog.Logger, status int, document any) {

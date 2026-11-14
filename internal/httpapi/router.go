@@ -27,6 +27,8 @@ func NewRouter(
 	api := &meetings{tokens: tokens, starter: starter, reader: reader, logger: logger}
 	mux.Handle("POST "+meetingsPath, api.asUser(api.start))
 	mux.Handle("GET "+meetingsPath+"/{id}", api.asUser(api.read))
+	mux.Handle(meetingsPath, api.taking(http.MethodPost))
+	mux.Handle(meetingsPath+"/{id}", api.taking(http.MethodGet))
 	// Whatever else is asked under /api/ gets the API's own 404, not the mux's plain text.
 	mux.HandleFunc("/api/", api.notFound)
 	return mux

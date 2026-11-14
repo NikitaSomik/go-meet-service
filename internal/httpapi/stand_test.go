@@ -212,15 +212,7 @@ func (s *stand) idOfMeetingStartedByOwner(t *testing.T, workspaceID string) stri
 	if got.status != http.StatusCreated {
 		t.Fatalf("start a meeting: got %d %s", got.status, got.body)
 	}
-	var document struct {
-		Data struct {
-			ID string `json:"id"`
-		} `json:"data"`
-	}
-	if err := json.Unmarshal([]byte(got.body), &document); err != nil {
-		t.Fatalf("read the started meeting: %v", err)
-	}
-	return document.Data.ID
+	return meetingIDIn(t, got.body)
 }
 
 func assertAnswer(t *testing.T, got answer, wantStatus int, wantBody string) {
