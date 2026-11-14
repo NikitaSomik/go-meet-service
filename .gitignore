@@ -1,0 +1,5 @@
+/bin/meet
+/.env.local
+/.claude/plans/
+/.claude/tickets/
+/.claude/settings.local.json
