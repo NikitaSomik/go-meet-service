@@ -9,33 +9,70 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/nikitasomik/go-meet-service/internal/accesstoken"
 	"github.com/nikitasomik/go-meet-service/internal/config"
 	"github.com/nikitasomik/go-meet-service/internal/httpapi"
+	"github.com/nikitasomik/go-meet-service/internal/meeting"
+	"github.com/nikitasomik/go-meet-service/internal/monolith"
+	"github.com/nikitasomik/go-meet-service/internal/postgres"
 )
 
 const (
 	readHeaderWithin = 5 * time.Second
 	shutDownWithin   = 10 * time.Second
+
+	// Every start and read of a meeting waits on the monolith; past this, Meet answers 503
+	// instead of holding the request.
+	monolithAnswersWithin = 2 * time.Second
+
+	migrateCommand = "migrate"
 )
 
 func main() {
-	if err := run(context.Background(), os.LookupEnv, os.Stdout); err != nil {
+	if err := run(context.Background(), os.Args[1:], os.LookupEnv, os.Stdout); err != nil {
 		fmt.Fprintln(os.Stderr, "meet:", err)
 		os.Exit(1)
 	}
 }
 
-func run(ctx context.Context, lookupEnv func(string) (string, bool), logs io.Writer) error {
+// run serves Meet when it is given no command, and brings the database to the newest
+// migration when the command is "migrate".
+func run(ctx context.Context, command []string, lookupEnv func(string) (string, bool), logs io.Writer) error {
+	logger := slog.New(slog.NewJSONHandler(logs, nil))
+
+	switch {
+	case len(command) == 0:
+		return serve(ctx, lookupEnv, logger)
+	case len(command) == 1 && command[0] == migrateCommand:
+		return migrate(ctx, lookupEnv, logger)
+	default:
+		return fmt.Errorf("unknown command %q: meet takes no command, or %q", strings.Join(command, " "), migrateCommand)
+	}
+}
+
+func migrate(ctx context.Context, lookupEnv func(string) (string, bool), logger *slog.Logger) error {
+	databaseURL, err := config.DatabaseURLFromEnv(lookupEnv)
+	if err != nil {
+		return err
+	}
+	if err := postgres.Migrate(ctx, databaseURL); err != nil {
+		return err
+	}
+	logger.InfoContext(ctx, "the database is at the newest migration")
+	return nil
+}
+
+func serve(ctx context.Context, lookupEnv func(string) (string, bool), logger *slog.Logger) error {
 	cfg, err := config.FromEnv(lookupEnv)
 	if err != nil {
 		return err
 	}
-	logger := slog.New(slog.NewJSONHandler(logs, nil))
 
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -48,9 +85,17 @@ func run(ctx context.Context, lookupEnv func(string) (string, bool), logs io.Wri
 	}
 	defer db.Close()
 
+	access := monolith.NewAccess(cfg.MonolithURL, cfg.MonolithServiceToken, monolithAnswersWithin)
+	meetings := postgres.NewMeetings(db)
 	server := &http.Server{
-		Addr:              cfg.ListenAddr,
-		Handler:           httpapi.NewRouter(db, logger),
+		Addr: cfg.ListenAddr,
+		Handler: httpapi.NewRouter(
+			db,
+			accesstoken.NewVerifier(cfg.AccessTokenPublicKey, time.Now),
+			meeting.NewStarter(access, meetings, time.Now),
+			meeting.NewReader(access, meetings),
+			logger,
+		),
 		ReadHeaderTimeout: readHeaderWithin,
 	}
 
