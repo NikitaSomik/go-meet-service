@@ -2,12 +2,35 @@ package meeting
 
 import (
 	"errors"
+	"fmt"
 	"slices"
+	"time"
+	"uuid"
 )
 
 // ErrAccessUnknown says the monolith did not answer what a member may do: it was down,
 // slow, or said something Meet does not understand. Meet then refuses; it never guesses.
 var ErrAccessUnknown = errors.New("the monolith did not say what the member may do")
+
+// AccessUnknownError is an ErrAccessUnknown with what was asked and how long the monolith
+// was waited for, for whoever logs the refusal.
+type AccessUnknownError struct {
+	WorkspaceID uuid.UUID
+	UserID      UserID
+	Waited      time.Duration
+	Cause       error
+}
+
+func (e *AccessUnknownError) Error() string {
+	return fmt.Sprintf(
+		"ask the monolith for the meeting access of user %d in workspace %s, for %s: %s: %s",
+		e.UserID, e.WorkspaceID, e.Waited, ErrAccessUnknown, e.Cause,
+	)
+}
+
+func (e *AccessUnknownError) Unwrap() []error {
+	return []error{ErrAccessUnknown, e.Cause}
+}
 
 type UserID int64
 

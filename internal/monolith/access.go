@@ -49,24 +49,31 @@ func NewAccess(monolithURL *url.URL, serviceToken string, answersWithin time.Dur
 // that does not exist: the monolith's route takes only UUIDv7 and says 404 to the rest,
 // which would read as the monolith failing.
 func (a *Access) OfMember(ctx context.Context, workspaceID uuid.UUID, userID meeting.UserID) (meeting.MemberAccess, error) {
-	if !isOfTheMonolith(workspaceID) {
+	if !isUUIDv7(workspaceID) {
 		return meeting.MemberAccess{}, nil
 	}
 
 	asked := time.Now()
 	access, err := a.askFor(ctx, workspaceID, userID)
 	if err != nil {
-		return meeting.MemberAccess{}, fmt.Errorf(
-			"ask the monolith for the meeting access of user %d in workspace %s, for %s: %w: %w",
-			userID, workspaceID, time.Since(asked).Round(time.Millisecond), meeting.ErrAccessUnknown, err,
-		)
+		return meeting.MemberAccess{}, &meeting.AccessUnknownError{
+			WorkspaceID: workspaceID,
+			UserID:      userID,
+			Waited:      time.Since(asked).Round(time.Millisecond),
+			Cause:       err,
+		}
 	}
 	return access, nil
 }
 
-func isOfTheMonolith(workspaceID uuid.UUID) bool {
-	const version = 7
-	return workspaceID[6]>>4 == version
+// isUUIDv7 holds for what the monolith's route requirement holds for: version 7 of the
+// RFC 9562 variant.
+func isUUIDv7(id uuid.UUID) bool {
+	const (
+		version7       = 0x7
+		rfc9562Variant = 0b10
+	)
+	return id[6]>>4 == version7 && id[8]>>6 == rfc9562Variant
 }
 
 func (a *Access) askFor(ctx context.Context, workspaceID uuid.UUID, userID meeting.UserID) (meeting.MemberAccess, error) {

@@ -102,22 +102,55 @@ func TestOfMemberAsksTheInternalEndpointWithTheServiceToken(t *testing.T) {
 func TestOfMemberGivesNoAccessToAWorkspaceIDTheMonolithDoesNotIssueWithoutAsking(t *testing.T) {
 	t.Parallel()
 
-	asked := make(chan struct{}, 1)
+	for name, id := range map[string]string{
+		"a UUID of another version":        "019a7c2e-5b1d-4c3a-9f4e-2a6b8c0d1e2f",
+		"version 7 of another variant":     "019a7c2e-5b1d-7c3a-0f4e-2a6b8c0d1e2f",
+		"version 7 of Microsoft's variant": "019a7c2e-5b1d-7c3a-cf4e-2a6b8c0d1e2f",
+		"the nil UUID":                     "00000000-0000-0000-0000-000000000000",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			asked := make(chan struct{}, 1)
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				asked <- struct{}{}
+				w.WriteHeader(http.StatusNotFound)
+			}))
+			t.Cleanup(server.Close)
+
+			got, err := accessAt(t, server.URL, answersWithin).OfMember(t.Context(), uuid.MustParse(id), userID)
+			if err != nil {
+				t.Fatalf("OfMember: %v", err)
+			}
+			if got.IsOfAMember() || got.Limits != nil {
+				t.Errorf("got %+v, want no access", got)
+			}
+			if len(asked) != 0 {
+				t.Error("the monolith was asked")
+			}
+		})
+	}
+}
+
+func TestOfMemberSaysWhatItAskedAndForHowLongWhenTheAccessIsUnknown(t *testing.T) {
+	t.Parallel()
+
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		asked <- struct{}{}
-		w.WriteHeader(http.StatusNotFound)
+		w.WriteHeader(http.StatusInternalServerError)
 	}))
 	t.Cleanup(server.Close)
 
-	got, err := accessAt(t, server.URL, answersWithin).OfMember(t.Context(), uuid.NewV4(), userID)
-	if err != nil {
-		t.Fatalf("OfMember: %v", err)
+	_, err := accessAt(t, server.URL, answersWithin).OfMember(t.Context(), uuid.MustParse(workspaceID), userID)
+
+	var unknown *meeting.AccessUnknownError
+	if !errors.As(err, &unknown) {
+		t.Fatalf("got %v, want a *meeting.AccessUnknownError", err)
 	}
-	if got.IsOfAMember() || got.Limits != nil {
-		t.Errorf("got %+v, want no access", got)
+	if unknown.WorkspaceID != uuid.MustParse(workspaceID) || unknown.UserID != userID {
+		t.Errorf("got workspace %s and user %d, want %s and %d", unknown.WorkspaceID, unknown.UserID, workspaceID, userID)
 	}
-	if len(asked) != 0 {
-		t.Error("the monolith was asked")
+	if unknown.Cause == nil || unknown.Waited < 0 || unknown.Waited > answersWithin {
+		t.Errorf("got cause %v after %s, want a cause within the timeout", unknown.Cause, unknown.Waited)
 	}
 }
 
