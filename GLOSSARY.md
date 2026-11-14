@@ -1,0 +1,60 @@
+# Glossary
+
+The words of Meet, as code, ADRs, the API and conversations use them. A name in the code
+takes its words from here; a word under _Avoid_ is not used for that thing. A new term is
+added here when it is settled, in the same pull request.
+
+The words Meet shares with the monolith — user, workspace, member, role, permission, plan —
+mean what the monolith's
+[glossary](https://github.com/NikitaSomik/symfony-todo-app/blob/main/GLOSSARY.md) says and
+are not redefined here.
+
+## Meetings
+
+**Meeting**:
+A video call inside one workspace, started by a member and joined by its members. It is
+`open` until it ends, then `ended`.
+_Avoid_: call (in code), conference, session, room
+
+**Creator**:
+The member who started a meeting; the only one who may end it.
+_Avoid_: host, owner (of a meeting), organiser
+
+**Participant**:
+A member who has joined a meeting, as LiveKit knows them: one per user, by id. The one
+place where a member is called a participant.
+_Avoid_: attendee, guest, peer
+
+**Room**:
+LiveKit's side of a meeting: where its media flows. One per meeting, named by the
+meeting's id, created on the first join.
+_Avoid_: channel; room for the meeting itself
+
+**Limits**:
+What the workspace's plan allows a meeting: how many participants and how many minutes.
+Fixed when the meeting starts.
+_Avoid_: quota, restrictions
+
+## Services
+
+**Meet**:
+This service.
+_Avoid_: meeting service, video service
+
+**Monolith**:
+The Symfony application `symfony-todo-app`, which owns users, workspaces, permissions and
+plans.
+_Avoid_: backend, main app, core, API (for the monolith)
+
+**Access**:
+The monolith's answer about one member in one workspace: their permissions and the plan's
+limits for a meeting.
+_Avoid_: authorisation, rights
+
+**Access token**:
+The monolith's signed token in the `access_token` cookie, which names the user by id.
+_Avoid_: JWT (for this token), session
+
+**LiveKit token**:
+The token Meet issues for one user to enter one room.
+_Avoid_: access token (for this token), join token
