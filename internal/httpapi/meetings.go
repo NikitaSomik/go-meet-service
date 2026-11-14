@@ -1,0 +1,206 @@
+package httpapi
+
+import (
+	"encoding/json"
+	"io"
+	"log/slog"
+	"mime"
+	"net/http"
+	"strconv"
+	"strings"
+	"uuid"
+
+	"github.com/nikitasomik/go-meet-service/internal/accesstoken"
+	"github.com/nikitasomik/go-meet-service/internal/meeting"
+)
+
+const (
+	accessTokenCookie = "access_token"
+	meetingsPath      = "/api/v1/meetings"
+
+	// A request body here is one id; this leaves room for fields Meet ignores.
+	bodyAtMost = 64 << 10
+
+	// RFC 3339 with a numeric offset also for UTC, as the monolith writes its dates.
+	dateTimeLayout = "2006-01-02T15:04:05-07:00"
+)
+
+type meetings struct {
+	tokens  *accesstoken.Verifier
+	starter *meeting.Starter
+	reader  *meeting.Reader
+	logger  *slog.Logger
+}
+
+// asUser runs the handler for the user the access_token cookie names; without a valid
+// one the request is refused before anything else about it is looked at.
+func (m *meetings) asUser(handle func(w http.ResponseWriter, r *http.Request, userID meeting.UserID)) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		cookie, err := r.Cookie(accessTokenCookie)
+		if err != nil {
+			refuse(w, r, m.logger, errNoAccessToken)
+			return
+		}
+		userID, err := m.tokens.UserOf(cookie.Value)
+		if err != nil {
+			refuse(w, r, m.logger, err)
+			return
+		}
+		handle(w, r, userID)
+	})
+}
+
+func (m *meetings) start(w http.ResponseWriter, r *http.Request, userID meeting.UserID) {
+	workspaceID, err := workspaceIDIn(w, r)
+	if err != nil {
+		refuse(w, r, m.logger, err)
+		return
+	}
+	started, err := m.starter.Start(r.Context(), userID, workspaceID)
+	if err != nil {
+		refuse(w, r, m.logger, err)
+		return
+	}
+
+	w.Header().Set("Location", pathOf(started))
+	writeDocument(w, r, m.logger, http.StatusCreated, documentOf(started))
+}
+
+func (m *meetings) read(w http.ResponseWriter, r *http.Request, userID meeting.UserID) {
+	// An id in capitals is no meeting's, as in the monolith's routes.
+	sent := r.PathValue("id")
+	id, isOne := canonicalUUID(sent)
+	if !isOne || sent != strings.ToLower(sent) {
+		refuse(w, r, m.logger, meeting.ErrNotFound)
+		return
+	}
+	found, err := m.reader.Read(r.Context(), userID, id)
+	if err != nil {
+		refuse(w, r, m.logger, err)
+		return
+	}
+	writeDocument(w, r, m.logger, http.StatusOK, documentOf(found))
+}
+
+func (m *meetings) notFound(w http.ResponseWriter, r *http.Request) {
+	refuse(w, r, m.logger, meeting.ErrNotFound)
+}
+
+// taking answers a path that exists to a method it does not take.
+func (m *meetings) taking(method string) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Allow", method)
+		refuse(w, r, m.logger, errMethodNotAllowed)
+	})
+}
+
+// workspaceIDIn reads `workspace_id` from a plain JSON body; fields Meet does not know
+// are ignored, as the monolith ignores them.
+func workspaceIDIn(w http.ResponseWriter, r *http.Request) (uuid.UUID, error) {
+	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || mediaType != "application/json" {
+		return uuid.UUID{}, errBodyNotSentAsJSON
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, bodyAtMost))
+	if err != nil {
+		return uuid.UUID{}, err
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(body, &fields); err != nil || fields == nil {
+		return uuid.UUID{}, errBodyNotAJSONObject
+	}
+
+	const pointer = "/workspace_id"
+	sent, isSent := fields["workspace_id"]
+	if !isSent || string(sent) == "null" {
+		return uuid.UUID{}, &invalidFieldError{pointer: pointer, detail: "This value should not be blank."}
+	}
+	var text string
+	if err := json.Unmarshal(sent, &text); err != nil {
+		return uuid.UUID{}, &invalidFieldError{pointer: pointer, detail: "This value should be of type string."}
+	}
+	if text == "" {
+		return uuid.UUID{}, &invalidFieldError{pointer: pointer, detail: "This value should not be blank."}
+	}
+	workspaceID, isOne := canonicalUUID(text)
+	if !isOne {
+		return uuid.UUID{}, &invalidFieldError{pointer: pointer, detail: "This value is not a valid UUID."}
+	}
+	return workspaceID, nil
+}
+
+// canonicalUUID takes only the 8-4-4-4-12 form: uuid.Parse also reads braces, a URN and
+// bare hex, which the monolith does not take for an id.
+func canonicalUUID(text string) (parsed uuid.UUID, isOne bool) {
+	const canonicalLength = 36
+	if len(text) != canonicalLength {
+		return uuid.UUID{}, false
+	}
+	parsed, err := uuid.Parse(text)
+	return parsed, err == nil
+}
+
+type meetingResource struct {
+	Type          string               `json:"type"`
+	ID            string               `json:"id"`
+	Attributes    meetingAttributes    `json:"attributes"`
+	Relationships meetingRelationships `json:"relationships"`
+	Links         resourceLinks        `json:"links"`
+}
+
+type meetingAttributes struct {
+	Status    string            `json:"status"`
+	Limits    *limitsAttributes `json:"limits"`
+	CreatedAt string            `json:"created_at"`
+}
+
+type limitsAttributes struct {
+	Participants int `json:"participants"`
+	Minutes      int `json:"minutes"`
+}
+
+type meetingRelationships struct {
+	Workspace relationship `json:"workspace"`
+	Creator   relationship `json:"creator"`
+}
+
+type relationship struct {
+	Data resourceIdentifier `json:"data"`
+}
+
+type resourceIdentifier struct {
+	Type string `json:"type"`
+	ID   string `json:"id"`
+}
+
+type resourceLinks struct {
+	Self string `json:"self"`
+}
+
+func documentOf(m meeting.Meeting) resourceDocument {
+	attributes := meetingAttributes{
+		Status:    string(m.Status),
+		CreatedAt: m.CreatedAt.UTC().Format(dateTimeLayout),
+	}
+	if m.Limits != nil {
+		attributes.Limits = &limitsAttributes{Participants: m.Limits.Participants, Minutes: m.Limits.Minutes}
+	}
+
+	return resourceDocument{
+		JSONAPI: jsonAPIObject{Version: "1.1"},
+		Data: meetingResource{
+			Type:       "meetings",
+			ID:         m.ID.String(),
+			Attributes: attributes,
+			Relationships: meetingRelationships{
+				Workspace: relationship{Data: resourceIdentifier{Type: "workspaces", ID: m.WorkspaceID.String()}},
+				Creator:   relationship{Data: resourceIdentifier{Type: "users", ID: strconv.FormatInt(int64(m.CreatorID), 10)}},
+			},
+			Links: resourceLinks{Self: pathOf(m)},
+		},
+	}
+}
+
+func pathOf(m meeting.Meeting) string {
+	return meetingsPath + "/" + m.ID.String()
+}

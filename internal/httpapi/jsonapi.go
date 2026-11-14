@@ -1,0 +1,139 @@
+package httpapi
+
+import (
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net/http"
+	"strconv"
+
+	"github.com/nikitasomik/go-meet-service/internal/accesstoken"
+	"github.com/nikitasomik/go-meet-service/internal/meeting"
+)
+
+const jsonAPIMediaType = "application/vnd.api+json"
+
+// jsonAPIObject is the top-level "jsonapi" member every document carries, as the
+// monolith's documents do.
+type jsonAPIObject struct {
+	Version string `json:"version"`
+}
+
+type resourceDocument struct {
+	JSONAPI jsonAPIObject `json:"jsonapi"`
+	Data    any           `json:"data"`
+}
+
+type errorDocument struct {
+	JSONAPI jsonAPIObject `json:"jsonapi"`
+	Errors  []errorObject `json:"errors"`
+}
+
+type errorObject struct {
+	Status string       `json:"status"`
+	Detail string       `json:"detail"`
+	Source *errorSource `json:"source,omitempty"`
+}
+
+// errorSource names what in the request the error is about: a value in the body, by its
+// JSON Pointer, or a header.
+type errorSource struct {
+	Pointer string `json:"pointer,omitempty"`
+	Header  string `json:"header,omitempty"`
+}
+
+var (
+	errNoAccessToken      = errors.New("the request carries no access_token cookie")
+	errMethodNotAllowed   = errors.New("the path does not take the request's method")
+	errBodyNotSentAsJSON  = errors.New("the request body is not sent as application/json")
+	errBodyNotAJSONObject = errors.New("the request body is not a JSON object")
+)
+
+// invalidFieldError refuses one field of a request body.
+type invalidFieldError struct {
+	pointer string
+	detail  string
+}
+
+func (e *invalidFieldError) Error() string {
+	return e.pointer + ": " + e.detail
+}
+
+// refusalOf is the one place where an error becomes a status and what the client reads.
+// An error it does not know is a 500.
+func refusalOf(err error) (status int, refusal errorObject) {
+	var (
+		invalidField *invalidFieldError
+		bodyTooLarge *http.MaxBytesError
+	)
+	switch {
+	case errors.Is(err, errNoAccessToken), errors.Is(err, accesstoken.ErrInvalid):
+		return http.StatusUnauthorized, errorObject{Detail: "Unauthorized."}
+	case errors.Is(err, meeting.ErrMayNotHost):
+		return http.StatusForbidden, errorObject{Detail: "Forbidden."}
+	case errors.Is(err, meeting.ErrNotFound):
+		return http.StatusNotFound, errorObject{Detail: "Not Found."}
+	case errors.Is(err, errMethodNotAllowed):
+		return http.StatusMethodNotAllowed, errorObject{Detail: "Method Not Allowed."}
+	case errors.Is(err, meeting.ErrAccessUnknown):
+		return http.StatusServiceUnavailable, errorObject{Detail: "Service Unavailable."}
+	case errors.Is(err, errBodyNotSentAsJSON):
+		return http.StatusUnsupportedMediaType, errorObject{
+			Detail: "The request body must be sent as application/json.",
+			Source: &errorSource{Header: "Content-Type"},
+		}
+	case errors.As(err, &bodyTooLarge):
+		return http.StatusRequestEntityTooLarge, errorObject{Detail: "Content Too Large."}
+	case errors.Is(err, errBodyNotAJSONObject):
+		return http.StatusBadRequest, errorObject{Detail: "Bad Request."}
+	case errors.As(err, &invalidField):
+		return http.StatusUnprocessableEntity, errorObject{
+			Detail: invalidField.detail,
+			Source: &errorSource{Pointer: invalidField.pointer},
+		}
+	default:
+		return http.StatusInternalServerError, errorObject{Detail: "Server Error."}
+	}
+}
+
+func refuse(w http.ResponseWriter, r *http.Request, logger *slog.Logger, err error) {
+	status, refusal := refusalOf(err)
+	refusal.Status = strconv.Itoa(status)
+
+	switch status {
+	case http.StatusServiceUnavailable:
+		logMonolithNotSaying(r, logger, err)
+	case http.StatusInternalServerError:
+		logger.ErrorContext(r.Context(), "refused: an error Meet has no answer for", "error", err)
+	}
+	writeDocument(w, r, logger, status, errorDocument{JSONAPI: jsonAPIObject{Version: "1.1"}, Errors: []errorObject{refusal}})
+}
+
+func logMonolithNotSaying(r *http.Request, logger *slog.Logger, err error) {
+	const message = "refused: the monolith did not say what the member may do"
+
+	var unknown *meeting.AccessUnknownError
+	if !errors.As(err, &unknown) {
+		logger.WarnContext(r.Context(), message, "error", err)
+		return
+	}
+	logger.WarnContext(r.Context(), message,
+		"workspace_id", unknown.WorkspaceID.String(),
+		"user_id", int64(unknown.UserID),
+		"waited", unknown.Waited.String(),
+		"error", unknown.Cause,
+	)
+}
+
+func writeDocument(w http.ResponseWriter, r *http.Request, logger *slog.Logger, status int, document any) {
+	body, err := json.Marshal(document)
+	if err != nil {
+		logger.ErrorContext(r.Context(), "a document could not be encoded", "error", err)
+		w.WriteHeader(http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", jsonAPIMediaType)
+	w.WriteHeader(status)
+	// A failed write means the client has gone; there is nobody left to tell.
+	_, _ = w.Write(body)
+}

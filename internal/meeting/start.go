@@ -1,0 +1,59 @@
+package meeting
+
+import (
+	"context"
+	"time"
+	"uuid"
+)
+
+// Access is what the domain asks the monolith.
+type Access interface {
+	// OfMember fails with ErrAccessUnknown when the monolith does not say.
+	OfMember(ctx context.Context, workspaceID uuid.UUID, userID UserID) (MemberAccess, error)
+}
+
+// Meetings is where meetings are kept.
+type Meetings interface {
+	Add(ctx context.Context, started Meeting) error
+	// Find fails with ErrNotFound when no meeting has the id.
+	Find(ctx context.Context, id uuid.UUID) (Meeting, error)
+}
+
+type Starter struct {
+	access   Access
+	meetings Meetings
+	now      func() time.Time
+}
+
+func NewStarter(access Access, meetings Meetings, now func() time.Time) *Starter {
+	return &Starter{access: access, meetings: meetings, now: now}
+}
+
+// Start opens a meeting in the workspace for a member who holds host_meetings, with the
+// plan's limits as they are now. Someone who is not a member gets ErrNotFound, a member
+// without the permission ErrMayNotHost.
+func (s *Starter) Start(ctx context.Context, userID UserID, workspaceID uuid.UUID) (Meeting, error) {
+	access, err := s.access.OfMember(ctx, workspaceID, userID)
+	if err != nil {
+		return Meeting{}, err
+	}
+	if !access.IsOfAMember() {
+		return Meeting{}, ErrNotFound
+	}
+	if !access.Allows(PermissionHostMeetings) {
+		return Meeting{}, ErrMayNotHost
+	}
+
+	started := Meeting{
+		ID:          uuid.NewV7(),
+		WorkspaceID: workspaceID,
+		CreatorID:   userID,
+		Status:      StatusOpen,
+		Limits:      access.Limits,
+		CreatedAt:   s.now(),
+	}
+	if err := s.meetings.Add(ctx, started); err != nil {
+		return Meeting{}, err
+	}
+	return started, nil
+}

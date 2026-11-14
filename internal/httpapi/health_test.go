@@ -5,12 +5,18 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/nikitasomik/go-meet-service/internal/accesstoken"
 	"github.com/nikitasomik/go-meet-service/internal/httpapi"
+	"github.com/nikitasomik/go-meet-service/internal/meeting"
+	"github.com/nikitasomik/go-meet-service/internal/monolith"
+	"github.com/nikitasomik/go-meet-service/internal/postgres"
 )
 
 func TestHealthAnswers200WhenTheDatabaseAnswers(t *testing.T) {
@@ -60,7 +66,16 @@ func getHealth(t *testing.T, databaseURL string) int {
 	}
 	t.Cleanup(pool.Close)
 
-	server := httptest.NewServer(httpapi.NewRouter(pool, slog.New(slog.DiscardHandler)))
+	now := time.Now
+	unreachableMonolith := monolith.NewAccess(&url.URL{Scheme: "http", Host: "monolith.invalid"}, serviceToken, monolithAnswersWithin)
+	meetings := postgres.NewMeetings(pool)
+	server := httptest.NewServer(httpapi.NewRouter(
+		pool,
+		accesstoken.NewVerifier(&newSigningKey(t).PublicKey, now),
+		meeting.NewStarter(unreachableMonolith, meetings, now),
+		meeting.NewReader(unreachableMonolith, meetings),
+		slog.New(slog.DiscardHandler),
+	))
 	t.Cleanup(server.Close)
 
 	request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, server.URL+"/health", http.NoBody)

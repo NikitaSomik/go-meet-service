@@ -1,0 +1,641 @@
+{
+    "openapi": "3.1.0",
+    "info": {
+        "title": "Meet",
+        "version": "1.0.0",
+        "description": "The video meetings of the task tracker. Meet is served under the monolith's origin and follows its API: JSON:API 1.1 responses, plain JSON request bodies, and the monolith's `access_token` cookie for authentication. This document is written by hand."
+    },
+    "security": [
+        {
+            "accessToken": []
+        }
+    ],
+    "paths": {
+        "/api/v1/meetings": {
+            "post": {
+                "operationId": "startMeeting",
+                "summary": "Start a meeting in a workspace",
+                "description": "Takes `host_meetings` in the workspace. The meeting is `open` at once, and the limits of the workspace's plan are fixed with it. Fields the body carries beside `workspace_id` are ignored.",
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/StartMeeting"
+                            },
+                            "example": {
+                                "workspace_id": "019a7c2e-5b1d-7c3a-9f4e-2a6b8c0d1e2f"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "201": {
+                        "description": "The meeting, started",
+                        "headers": {
+                            "Location": {
+                                "description": "The path of the meeting",
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/MeetingDocument"
+                                },
+                                "example": {
+                                    "jsonapi": {
+                                        "version": "1.1"
+                                    },
+                                    "data": {
+                                        "type": "meetings",
+                                        "id": "019a7c2e-9d41-7b0c-8a53-0f6e4d2c1b7a",
+                                        "attributes": {
+                                            "status": "open",
+                                            "limits": {
+                                                "participants": 10,
+                                                "minutes": 120
+                                            },
+                                            "created_at": "2026-11-14T10:00:00+00:00"
+                                        },
+                                        "relationships": {
+                                            "workspace": {
+                                                "data": {
+                                                    "type": "workspaces",
+                                                    "id": "019a7c2e-5b1d-7c3a-9f4e-2a6b8c0d1e2f"
+                                                }
+                                            },
+                                            "creator": {
+                                                "data": {
+                                                    "type": "users",
+                                                    "id": "7"
+                                                }
+                                            }
+                                        },
+                                        "links": {
+                                            "self": "/api/v1/meetings/019a7c2e-9d41-7b0c-8a53-0f6e4d2c1b7a"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "The body is not a JSON object",
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorDocument"
+                                },
+                                "example": {
+                                    "jsonapi": {
+                                        "version": "1.1"
+                                    },
+                                    "errors": [
+                                        {
+                                            "status": "400",
+                                            "detail": "Bad Request."
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "No `access_token` cookie, or a token that is expired, forged, not signed with RS256 or names no user",
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorDocument"
+                                },
+                                "example": {
+                                    "jsonapi": {
+                                        "version": "1.1"
+                                    },
+                                    "errors": [
+                                        {
+                                            "status": "401",
+                                            "detail": "Unauthorized."
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "The user is a member of the workspace without `host_meetings`",
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorDocument"
+                                },
+                                "example": {
+                                    "jsonapi": {
+                                        "version": "1.1"
+                                    },
+                                    "errors": [
+                                        {
+                                            "status": "403",
+                                            "detail": "Forbidden."
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "The workspace does not exist or the user is not a member of it; the two are not told apart",
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorDocument"
+                                },
+                                "example": {
+                                    "jsonapi": {
+                                        "version": "1.1"
+                                    },
+                                    "errors": [
+                                        {
+                                            "status": "404",
+                                            "detail": "Not Found."
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "413": {
+                        "description": "The body is larger than 64 KiB",
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorDocument"
+                                },
+                                "example": {
+                                    "jsonapi": {
+                                        "version": "1.1"
+                                    },
+                                    "errors": [
+                                        {
+                                            "status": "413",
+                                            "detail": "Content Too Large."
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "415": {
+                        "description": "The body is not sent as `application/json`",
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorDocument"
+                                },
+                                "example": {
+                                    "jsonapi": {
+                                        "version": "1.1"
+                                    },
+                                    "errors": [
+                                        {
+                                            "status": "415",
+                                            "detail": "The request body must be sent as application/json.",
+                                            "source": {
+                                                "header": "Content-Type"
+                                            }
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "description": "`workspace_id` is missing, empty, not a string or not a UUID",
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorDocument"
+                                },
+                                "example": {
+                                    "jsonapi": {
+                                        "version": "1.1"
+                                    },
+                                    "errors": [
+                                        {
+                                            "status": "422",
+                                            "detail": "This value is not a valid UUID.",
+                                            "source": {
+                                                "pointer": "/workspace_id"
+                                            }
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "The monolith is down, does not answer within 2 seconds or answers something unexpected; Meet never guesses a permission",
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorDocument"
+                                },
+                                "example": {
+                                    "jsonapi": {
+                                        "version": "1.1"
+                                    },
+                                    "errors": [
+                                        {
+                                            "status": "503",
+                                            "detail": "Service Unavailable."
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/meetings/{id}": {
+            "get": {
+                "operationId": "readMeeting",
+                "summary": "Read a meeting",
+                "description": "Takes `view` in the meeting's workspace, asked of the monolith at every read.",
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "The meeting",
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/MeetingDocument"
+                                },
+                                "example": {
+                                    "jsonapi": {
+                                        "version": "1.1"
+                                    },
+                                    "data": {
+                                        "type": "meetings",
+                                        "id": "019a7c2e-9d41-7b0c-8a53-0f6e4d2c1b7a",
+                                        "attributes": {
+                                            "status": "open",
+                                            "limits": {
+                                                "participants": 10,
+                                                "minutes": 120
+                                            },
+                                            "created_at": "2026-11-14T10:00:00+00:00"
+                                        },
+                                        "relationships": {
+                                            "workspace": {
+                                                "data": {
+                                                    "type": "workspaces",
+                                                    "id": "019a7c2e-5b1d-7c3a-9f4e-2a6b8c0d1e2f"
+                                                }
+                                            },
+                                            "creator": {
+                                                "data": {
+                                                    "type": "users",
+                                                    "id": "7"
+                                                }
+                                            }
+                                        },
+                                        "links": {
+                                            "self": "/api/v1/meetings/019a7c2e-9d41-7b0c-8a53-0f6e4d2c1b7a"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "No `access_token` cookie, or a token that is expired, forged, not signed with RS256 or names no user",
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorDocument"
+                                },
+                                "example": {
+                                    "jsonapi": {
+                                        "version": "1.1"
+                                    },
+                                    "errors": [
+                                        {
+                                            "status": "401",
+                                            "detail": "Unauthorized."
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "The meeting does not exist, the id is not a UUID, or the user is not a member of the meeting's workspace; none is told apart from the others",
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorDocument"
+                                },
+                                "example": {
+                                    "jsonapi": {
+                                        "version": "1.1"
+                                    },
+                                    "errors": [
+                                        {
+                                            "status": "404",
+                                            "detail": "Not Found."
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "The monolith is down, does not answer within 2 seconds or answers something unexpected; Meet never guesses a permission",
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorDocument"
+                                },
+                                "example": {
+                                    "jsonapi": {
+                                        "version": "1.1"
+                                    },
+                                    "errors": [
+                                        {
+                                            "status": "503",
+                                            "detail": "Service Unavailable."
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    },
+    "components": {
+        "securitySchemes": {
+            "accessToken": {
+                "type": "apiKey",
+                "in": "cookie",
+                "name": "access_token",
+                "description": "The monolith's access token: a JWT signed with RS256 that names the user by id in `sub`. Issued by the monolith's login and refresh; Meet only verifies it."
+            }
+        },
+        "schemas": {
+            "StartMeeting": {
+                "type": "object",
+                "required": [
+                    "workspace_id"
+                ],
+                "properties": {
+                    "workspace_id": {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "The workspace the meeting is for"
+                    }
+                }
+            },
+            "JsonApiObject": {
+                "type": "object",
+                "description": "The top-level \"jsonapi\" member every document carries",
+                "required": [
+                    "version"
+                ],
+                "properties": {
+                    "version": {
+                        "type": "string",
+                        "const": "1.1"
+                    }
+                }
+            },
+            "MeetingDocument": {
+                "type": "object",
+                "required": [
+                    "jsonapi",
+                    "data"
+                ],
+                "properties": {
+                    "jsonapi": {
+                        "$ref": "#/components/schemas/JsonApiObject"
+                    },
+                    "data": {
+                        "$ref": "#/components/schemas/Meeting"
+                    }
+                }
+            },
+            "Meeting": {
+                "type": "object",
+                "required": [
+                    "type",
+                    "id",
+                    "attributes",
+                    "relationships",
+                    "links"
+                ],
+                "properties": {
+                    "type": {
+                        "type": "string",
+                        "const": "meetings"
+                    },
+                    "id": {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "A UUIDv7"
+                    },
+                    "attributes": {
+                        "type": "object",
+                        "required": [
+                            "status",
+                            "limits",
+                            "created_at"
+                        ],
+                        "properties": {
+                            "status": {
+                                "type": "string",
+                                "enum": [
+                                    "open",
+                                    "ended"
+                                ],
+                                "description": "`open` from the moment the meeting is started, then `ended` for good"
+                            },
+                            "limits": {
+                                "oneOf": [
+                                    {
+                                        "$ref": "#/components/schemas/Limits"
+                                    },
+                                    {
+                                        "type": "null"
+                                    }
+                                ],
+                                "description": "What the workspace's plan allowed when the meeting started; `null` when the plan did not bound meetings"
+                            },
+                            "created_at": {
+                                "type": "string",
+                                "format": "date-time"
+                            }
+                        }
+                    },
+                    "relationships": {
+                        "type": "object",
+                        "required": [
+                            "workspace",
+                            "creator"
+                        ],
+                        "properties": {
+                            "workspace": {
+                                "type": "object",
+                                "required": [
+                                    "data"
+                                ],
+                                "properties": {
+                                    "data": {
+                                        "type": "object",
+                                        "required": [
+                                            "type",
+                                            "id"
+                                        ],
+                                        "properties": {
+                                            "type": {
+                                                "type": "string",
+                                                "const": "workspaces"
+                                            },
+                                            "id": {
+                                                "type": "string",
+                                                "format": "uuid"
+                                            }
+                                        }
+                                    }
+                                }
+                            },
+                            "creator": {
+                                "type": "object",
+                                "required": [
+                                    "data"
+                                ],
+                                "description": "The member who started the meeting",
+                                "properties": {
+                                    "data": {
+                                        "type": "object",
+                                        "required": [
+                                            "type",
+                                            "id"
+                                        ],
+                                        "properties": {
+                                            "type": {
+                                                "type": "string",
+                                                "const": "users"
+                                            },
+                                            "id": {
+                                                "type": "string",
+                                                "examples": [
+                                                    "7"
+                                                ]
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "links": {
+                        "type": "object",
+                        "required": [
+                            "self"
+                        ],
+                        "properties": {
+                            "self": {
+                                "type": "string",
+                                "examples": [
+                                    "/api/v1/meetings/019a7c2e-9d41-7b0c-8a53-0f6e4d2c1b7a"
+                                ]
+                            }
+                        }
+                    }
+                }
+            },
+            "Limits": {
+                "type": "object",
+                "required": [
+                    "participants",
+                    "minutes"
+                ],
+                "properties": {
+                    "participants": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "description": "How many participants the meeting holds"
+                    },
+                    "minutes": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "description": "How long the meeting may last"
+                    }
+                }
+            },
+            "ErrorDocument": {
+                "type": "object",
+                "required": [
+                    "jsonapi",
+                    "errors"
+                ],
+                "properties": {
+                    "jsonapi": {
+                        "$ref": "#/components/schemas/JsonApiObject"
+                    },
+                    "errors": {
+                        "type": "array",
+                        "minItems": 1,
+                        "items": {
+                            "$ref": "#/components/schemas/Error"
+                        }
+                    }
+                }
+            },
+            "Error": {
+                "type": "object",
+                "required": [
+                    "status",
+                    "detail"
+                ],
+                "properties": {
+                    "status": {
+                        "type": "string",
+                        "description": "The HTTP status, as a string"
+                    },
+                    "detail": {
+                        "type": "string"
+                    },
+                    "source": {
+                        "type": "object",
+                        "description": "What in the request the error is about",
+                        "properties": {
+                            "pointer": {
+                                "type": "string",
+                                "description": "A JSON Pointer to a value in the request body"
+                            },
+                            "header": {
+                                "type": "string",
+                                "description": "The name of a request header"
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
