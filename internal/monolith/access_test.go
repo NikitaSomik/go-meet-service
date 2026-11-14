@@ -99,6 +99,28 @@ func TestOfMemberAsksTheInternalEndpointWithTheServiceToken(t *testing.T) {
 	}
 }
 
+func TestOfMemberGivesNoAccessToAWorkspaceIDTheMonolithDoesNotIssueWithoutAsking(t *testing.T) {
+	t.Parallel()
+
+	asked := make(chan struct{}, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		asked <- struct{}{}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	t.Cleanup(server.Close)
+
+	got, err := accessAt(t, server.URL, answersWithin).OfMember(t.Context(), uuid.NewV4(), userID)
+	if err != nil {
+		t.Fatalf("OfMember: %v", err)
+	}
+	if got.IsOfAMember() || got.Limits != nil {
+		t.Errorf("got %+v, want no access", got)
+	}
+	if len(asked) != 0 {
+		t.Error("the monolith was asked")
+	}
+}
+
 func TestOfMemberDoesNotKnowTheAccessWhenTheMonolithAnswersSomethingElse(t *testing.T) {
 	t.Parallel()
 

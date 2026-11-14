@@ -44,7 +44,15 @@ func NewAccess(monolithURL *url.URL, serviceToken string, answersWithin time.Dur
 
 // OfMember returns what the user may do in the workspace and what its plan allows a
 // meeting. Every failure to learn it is a meeting.ErrAccessUnknown.
+//
+// An id that no workspace of the monolith can have is answered here, as the workspace
+// that does not exist: the monolith's route takes only UUIDv7 and says 404 to the rest,
+// which would read as the monolith failing.
 func (a *Access) OfMember(ctx context.Context, workspaceID uuid.UUID, userID meeting.UserID) (meeting.MemberAccess, error) {
+	if !isOfTheMonolith(workspaceID) {
+		return meeting.MemberAccess{}, nil
+	}
+
 	asked := time.Now()
 	access, err := a.askFor(ctx, workspaceID, userID)
 	if err != nil {
@@ -54,6 +62,11 @@ func (a *Access) OfMember(ctx context.Context, workspaceID uuid.UUID, userID mee
 		)
 	}
 	return access, nil
+}
+
+func isOfTheMonolith(workspaceID uuid.UUID) bool {
+	const version = 7
+	return workspaceID[6]>>4 == version
 }
 
 func (a *Access) askFor(ctx context.Context, workspaceID uuid.UUID, userID meeting.UserID) (meeting.MemberAccess, error) {
