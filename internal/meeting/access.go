@@ -1,6 +1,9 @@
 package meeting
 
-import "errors"
+import (
+	"errors"
+	"slices"
+)
 
 // ErrAccessUnknown says the monolith did not answer what a member may do: it was down,
 // slow, or said something Meet does not understand. Meet then refuses; it never guesses.
@@ -27,4 +30,12 @@ type MemberAccess struct {
 	Permissions []Permission
 	// Limits is nil while the plan does not bound meetings.
 	Limits *Limits
+}
+
+func (a MemberAccess) IsOfAMember() bool {
+	return len(a.Permissions) > 0
+}
+
+func (a MemberAccess) Allows(permission Permission) bool {
+	return slices.Contains(a.Permissions, permission)
 }
