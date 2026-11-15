@@ -67,9 +67,9 @@ func refusalOf(err error) (status int, refusal errorObject) {
 		bodyTooLarge *http.MaxBytesError
 	)
 	switch {
-	case errors.Is(err, errNoAccessToken), errors.Is(err, accesstoken.ErrInvalid):
+	case errors.Is(err, errNoAccessToken), errors.Is(err, accesstoken.ErrInvalid), errors.Is(err, meeting.ErrWebhookNotSigned):
 		return http.StatusUnauthorized, errorObject{Detail: "Unauthorized."}
-	case errors.Is(err, meeting.ErrMayNotHost):
+	case errors.Is(err, meeting.ErrMayNotHost), errors.Is(err, meeting.ErrNotCreator):
 		return http.StatusForbidden, errorObject{Detail: "Forbidden."}
 	case errors.Is(err, meeting.ErrNotFound):
 		return http.StatusNotFound, errorObject{Detail: "Not Found."}
@@ -78,7 +78,7 @@ func refusalOf(err error) (status int, refusal errorObject) {
 	case errors.Is(err, meeting.ErrEnded):
 		return http.StatusConflict, errorObject{Detail: "The meeting has ended."}
 	case errors.Is(err, meeting.ErrAccessUnknown), errors.Is(err, meeting.ErrRoomNotOpened),
-		errors.Is(err, meeting.ErrRoomBeingOpened):
+		errors.Is(err, meeting.ErrRoomNotClosed), errors.Is(err, meeting.ErrHeldTooLong):
 		return http.StatusServiceUnavailable, errorObject{Detail: "Service Unavailable."}
 	case errors.Is(err, errBodyNotSentAsJSON):
 		return http.StatusUnsupportedMediaType, errorObject{
@@ -87,7 +87,7 @@ func refusalOf(err error) (status int, refusal errorObject) {
 		}
 	case errors.As(err, &bodyTooLarge):
 		return http.StatusRequestEntityTooLarge, errorObject{Detail: "Content Too Large."}
-	case errors.Is(err, errBodyNotAJSONObject):
+	case errors.Is(err, errBodyNotAJSONObject), errors.Is(err, meeting.ErrWebhookNotRead):
 		return http.StatusBadRequest, errorObject{Detail: "Bad Request."}
 	case errors.As(err, &invalidField):
 		return http.StatusUnprocessableEntity, errorObject{
@@ -106,10 +106,14 @@ func refuse(w http.ResponseWriter, r *http.Request, logger *slog.Logger, err err
 	switch {
 	case errors.Is(err, meeting.ErrAccessUnknown):
 		logMonolithNotSaying(r, logger, err)
-	case errors.Is(err, meeting.ErrRoomNotOpened):
-		logLiveKitNotOpening(r, logger, err)
-	case errors.Is(err, meeting.ErrRoomBeingOpened):
-		logger.WarnContext(r.Context(), "refused: another join was still opening the room of the meeting", "error", err)
+	case errors.Is(err, meeting.ErrRoomNotOpened), errors.Is(err, meeting.ErrRoomNotClosed):
+		logLiveKitFailing(r, logger, err)
+	case errors.Is(err, meeting.ErrHeldTooLong):
+		logger.WarnContext(r.Context(), "refused: another join or end held the meeting for too long", "error", err)
+	case errors.Is(err, meeting.ErrWebhookNotSigned):
+		logger.WarnContext(r.Context(), "refused: a webhook that LiveKit's key did not sign", "error", err)
+	case errors.Is(err, meeting.ErrWebhookNotRead):
+		logger.ErrorContext(r.Context(), "refused: a webhook that LiveKit signed and Meet cannot read", "error", err)
 	case status == http.StatusInternalServerError:
 		logger.ErrorContext(r.Context(), "refused: an error Meet has no answer for", "error", err)
 	}
@@ -132,19 +136,25 @@ func logMonolithNotSaying(r *http.Request, logger *slog.Logger, err error) {
 	)
 }
 
-func logLiveKitNotOpening(r *http.Request, logger *slog.Logger, err error) {
-	const message = "refused: LiveKit did not open the room of a meeting"
-
-	var notOpened *meeting.RoomNotOpenedError
-	if !errors.As(err, &notOpened) {
-		logger.WarnContext(r.Context(), message, "error", err)
-		return
-	}
-	logger.WarnContext(r.Context(), message,
-		"meeting_id", notOpened.MeetingID.String(),
-		"waited", notOpened.Waited.String(),
-		"error", notOpened.Cause,
+// logLiveKitFailing writes what LiveKit was asked, for which meeting and how long it was
+// waited for.
+func logLiveKitFailing(r *http.Request, logger *slog.Logger, err error) {
+	var (
+		notOpened *meeting.RoomNotOpenedError
+		notClosed *meeting.RoomNotClosedError
 	)
+	switch {
+	case errors.As(err, &notOpened):
+		logger.WarnContext(r.Context(), "refused: LiveKit did not open the room of a meeting",
+			"meeting_id", notOpened.MeetingID.String(), "waited", notOpened.Waited.String(), "error", notOpened.Cause,
+		)
+	case errors.As(err, &notClosed):
+		logger.WarnContext(r.Context(), "refused: LiveKit did not close the room of a meeting",
+			"meeting_id", notClosed.MeetingID.String(), "waited", notClosed.Waited.String(), "error", notClosed.Cause,
+		)
+	default:
+		logger.WarnContext(r.Context(), "refused: LiveKit did not open or close the room of a meeting", "error", err)
+	}
 }
 
 func writeDocument(w http.ResponseWriter, r *http.Request, logger *slog.Logger, status int, document any) {

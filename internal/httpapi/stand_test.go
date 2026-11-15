@@ -26,6 +26,7 @@ import (
 
 	"github.com/nikitasomik/go-meet-service/internal/accesstoken"
 	"github.com/nikitasomik/go-meet-service/internal/httpapi"
+	"github.com/nikitasomik/go-meet-service/internal/livekit"
 	"github.com/nikitasomik/go-meet-service/internal/meeting"
 	"github.com/nikitasomik/go-meet-service/internal/monolith"
 	"github.com/nikitasomik/go-meet-service/internal/postgres"
@@ -38,14 +39,41 @@ const (
 	// monolith takes a shorter one.
 	monolithAnswersWithin = 2 * time.Second
 
-	// Long enough for a join that is expected to get its meeting, under the race detector;
-	// the stand of a room that opens slowly takes a shorter one.
-	joinsWaitAtMost = 5 * time.Second
+	// Long enough for a join or an end that is expected to get its meeting, under the race
+	// detector; the stand of a room that opens slowly takes a shorter one.
+	meetingIsWaitedForAtMost = 5 * time.Second
+
+	liveKitsAPIKey    = "meet-api-key-for-tests"
+	liveKitsAPISecret = "meet-api-secret-for-tests-of-32-bytes"
 )
 
-// stand is Meet as it runs: the real router, PostgreSQL and client of the monolith, with
-// the monolith played by a fake HTTP server, LiveKit by a fake behind Meet's port, and
-// access tokens signed by the test's key.
+// tenOClock is when a stand starts, a century from now: a Meet that runs on the database
+// of the tests ends by its own clock whatever has run out of time.
+func tenOClock() time.Time {
+	return time.Date(2126, time.November, 14, 10, 0, 0, 0, time.UTC)
+}
+
+// clock is the stand's time, which a test moves.
+type clock struct {
+	mu  sync.Mutex
+	now time.Time
+}
+
+func (c *clock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.now
+}
+
+func (c *clock) passes(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.now = c.now.Add(d)
+}
+
+// stand is Meet as it runs: the real router, PostgreSQL, client of the monolith and reader
+// of LiveKit's webhooks, with the monolith played by a fake HTTP server, LiveKit's rooms by
+// a fake behind Meet's port, and access tokens signed by the test's key.
 type stand struct {
 	url        string
 	client     *http.Client
@@ -53,7 +81,12 @@ type stand struct {
 	liveKit    *fakeLiveKit
 	database   *pgxpool.Pool
 	signingKey *rsa.PrivateKey
-	now        time.Time
+	startedAt  time.Time
+	// clock is the stand's time since it started.
+	clock *clock
+	// ender is the one the router uses, for a test to run a round of ending the meetings
+	// out of time.
+	ender *meeting.Ender
 }
 
 func newStand(t *testing.T) *stand {
@@ -63,15 +96,20 @@ func newStand(t *testing.T) *stand {
 
 func newStandWithMonolithAnsweringWithin(t *testing.T, answersWithin time.Duration) *stand {
 	t.Helper()
-	return newStandWaiting(t, answersWithin, joinsWaitAtMost)
+	return newStandWaiting(t, answersWithin, meetingIsWaitedForAtMost)
 }
 
-func newStandWithJoinsWaitingAtMost(t *testing.T, waitAtMost time.Duration) *stand {
+func newStandWaitingForAMeetingAtMost(t *testing.T, waitAtMost time.Duration) *stand {
 	t.Helper()
 	return newStandWaiting(t, monolithAnswersWithin, waitAtMost)
 }
 
-func newStandWaiting(t *testing.T, answersWithin, joinsWaitAtMost time.Duration) *stand {
+func newStandWaiting(t *testing.T, answersWithin, meetingIsWaitedForAtMost time.Duration) *stand {
+	t.Helper()
+	return newStandStartingAt(t, tenOClock(), answersWithin, meetingIsWaitedForAtMost)
+}
+
+func newStandStartingAt(t *testing.T, now time.Time, answersWithin, meetingIsWaitedForAtMost time.Duration) *stand {
 	t.Helper()
 
 	databaseURL := os.Getenv("TEST_DATABASE_URL")
@@ -88,8 +126,7 @@ func newStandWaiting(t *testing.T, answersWithin, joinsWaitAtMost time.Duration)
 	t.Cleanup(pool.Close)
 
 	signingKey := newSigningKey(t)
-	now := time.Date(2026, time.November, 14, 10, 0, 0, 0, time.UTC)
-	clock := func() time.Time { return now }
+	clock := &clock{now: now}
 
 	fake := newFakeMonolith(t)
 	monolithURL, err := url.Parse(fake.server.URL)
@@ -97,23 +134,26 @@ func newStandWaiting(t *testing.T, answersWithin, joinsWaitAtMost time.Duration)
 		t.Fatalf("the monolith's URL: %v", err)
 	}
 	access := monolith.NewAccess(monolithURL, serviceToken, answersWithin)
-	meetings := postgres.NewMeetings(pool, joinsWaitAtMost)
+	meetings := postgres.NewMeetings(pool, meetingIsWaitedForAtMost)
 	liveKit := &fakeLiveKit{}
 	reader := meeting.NewReader(access, meetings)
+	webhooks := livekit.NewWebhooks(livekit.Server{APIKey: liveKitsAPIKey, APISecret: liveKitsAPISecret})
+	ender := meeting.NewEnder(reader, meetings, liveKit, webhooks, clock.Now, slog.New(slog.DiscardHandler))
 
 	server := httptest.NewServer(httpapi.NewRouter(
 		pool,
-		accesstoken.NewVerifier(&signingKey.PublicKey, clock),
-		meeting.NewStarter(access, meetings, clock),
+		accesstoken.NewVerifier(&signingKey.PublicKey, clock.Now),
+		meeting.NewStarter(access, meetings, clock.Now),
 		reader,
 		meeting.NewJoiner(reader, meetings, liveKit, slog.New(slog.DiscardHandler)),
+		ender,
 		slog.New(slog.DiscardHandler),
 	))
 	t.Cleanup(server.Close)
 
 	return &stand{
 		url: server.URL, client: server.Client(), monolith: fake, liveKit: liveKit, database: pool,
-		signingKey: signingKey, now: now,
+		signingKey: signingKey, startedAt: now, clock: clock, ender: ender,
 	}
 }
 
@@ -128,14 +168,15 @@ func newSigningKey(t *testing.T) *rsa.PrivateKey {
 }
 
 // tokenOf is an access token as the monolith issues one for the user, good for five more
-// minutes.
+// minutes of the stand's time.
 func (s *stand) tokenOf(t *testing.T, userID meeting.UserID) string {
 	t.Helper()
 
+	now := s.clock.Now()
 	return signRS256(t, s.signingKey, map[string]any{
 		"sub": strconv.FormatInt(int64(userID), 10),
-		"iat": s.now.Add(-10 * time.Minute).Unix(),
-		"exp": s.now.Add(5 * time.Minute).Unix(),
+		"iat": now.Add(-10 * time.Minute).Unix(),
+		"exp": now.Add(5 * time.Minute).Unix(),
 	})
 }
 
@@ -233,8 +274,25 @@ func (s *stand) joinMeeting(t *testing.T, accessToken, id string) answer {
 	return s.do(t, call{method: http.MethodPost, path: "/api/v1/meetings/" + id + "/join", accessToken: accessToken})
 }
 
-// end marks the meeting ended in the database, as ending it will.
-func (s *stand) end(t *testing.T, id string) {
+func (s *stand) endMeeting(t *testing.T, accessToken, id string) answer {
+	t.Helper()
+	return s.do(t, call{method: http.MethodPost, path: "/api/v1/meetings/" + id + "/end", accessToken: accessToken})
+}
+
+// tellOfLiveKit sends a webhook as LiveKit does: the body, and its signature in the
+// Authorization header; an empty signature sends no header.
+func (s *stand) tellOfLiveKit(t *testing.T, signature string, body []byte) answer {
+	t.Helper()
+
+	request := call{method: http.MethodPost, path: "/internal/v1/livekit/webhook", contentType: "application/webhook+json", body: string(body)}
+	if signature != "" {
+		request.header = http.Header{"Authorization": {signature}}
+	}
+	return s.do(t, request)
+}
+
+// markEndedInTheDatabase ends the meeting behind Meet's back.
+func (s *stand) markEndedInTheDatabase(t *testing.T, id string) {
 	t.Helper()
 
 	ended, err := s.database.Exec(t.Context(), `UPDATE meetings SET status = 'ended', ended_at = now() WHERE id = $1`, id)
@@ -354,11 +412,12 @@ func (f *fakeMonolith) timesAsked() int {
 
 const liveKitsAddress = "wss://livekit.example.com"
 
-// fakeLiveKit stands behind Meet's port for LiveKit: it opens rooms and remembers them,
-// and while down it opens none.
+// fakeLiveKit stands behind Meet's port for LiveKit's rooms: it opens and closes rooms and
+// remembers them, and while down it does neither.
 type fakeLiveKit struct {
 	mu     sync.Mutex
 	opened []meeting.Meeting
+	closed []meeting.Meeting
 	down   bool
 	// whileOpening, when set, runs in the middle of opening a room.
 	whileOpening func()
@@ -381,6 +440,16 @@ func (f *fakeLiveKit) Open(_ context.Context, of meeting.Meeting) error {
 	return nil
 }
 
+func (f *fakeLiveKit) Close(_ context.Context, of meeting.Meeting) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.down {
+		return meeting.ErrRoomNotClosed
+	}
+	f.closed = append(f.closed, of)
+	return nil
+}
+
 func (f *fakeLiveKit) EntryFor(joined meeting.Meeting, userID meeting.UserID) (meeting.RoomEntry, error) {
 	return meeting.RoomEntry{MeetingID: joined.ID, URL: liveKitsAddress, Token: liveKitTokenOf(userID, joined.ID.String())}, nil
 }
@@ -399,4 +468,15 @@ func (f *fakeLiveKit) roomsOpened() []meeting.Meeting {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return slices.Clone(f.opened)
+}
+
+// idsOfRoomsClosed are the meetings whose rooms were closed, in that order.
+func (f *fakeLiveKit) idsOfRoomsClosed() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	ids := make([]string, 0, len(f.closed))
+	for _, of := range f.closed {
+		ids = append(ids, of.ID.String())
+	}
+	return ids
 }

@@ -17,9 +17,13 @@ import (
 const (
 	accessTokenCookie = "access_token"
 	meetingsPath      = "/api/v1/meetings"
+	// Under /internal, which nginx does not route from outside, as in the monolith.
+	liveKitWebhookPath = "/internal/v1/livekit/webhook"
 
 	// A request body here is one id; this leaves room for fields Meet ignores.
 	bodyAtMost = 64 << 10
+	// A webhook about a room is a few hundred bytes; one about a recording lists its files.
+	webhookAtMost = 256 << 10
 
 	// RFC 3339 with a numeric offset also for UTC, as the monolith writes its dates.
 	dateTimeLayout = "2006-01-02T15:04:05-07:00"
@@ -30,6 +34,7 @@ type meetings struct {
 	starter *meeting.Starter
 	reader  *meeting.Reader
 	joiner  *meeting.Joiner
+	ender   *meeting.Ender
 	logger  *slog.Logger
 }
 
@@ -96,6 +101,34 @@ func (m *meetings) join(w http.ResponseWriter, r *http.Request, userID meeting.U
 	// The answer carries a token: nothing between Meet and the browser keeps it.
 	w.Header().Set("Cache-Control", "no-store")
 	writeDocument(w, r, m.logger, http.StatusOK, roomDocumentOf(entry))
+}
+
+func (m *meetings) end(w http.ResponseWriter, r *http.Request, userID meeting.UserID) {
+	id, err := meetingIDIn(r)
+	if err != nil {
+		refuse(w, r, m.logger, err)
+		return
+	}
+	if err := m.ender.EndBy(r.Context(), userID, id); err != nil {
+		refuse(w, r, m.logger, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// liveKitWebhook answers 200 to what LiveKit signed and Meet can read, also when it ends
+// no meeting: anything else makes LiveKit send it again.
+func (m *meetings) liveKitWebhook(w http.ResponseWriter, r *http.Request) {
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, webhookAtMost))
+	if err != nil {
+		refuse(w, r, m.logger, err)
+		return
+	}
+	if err := m.ender.EndForWebhook(r.Context(), r.Header.Get("Authorization"), body); err != nil {
+		refuse(w, r, m.logger, err)
+		return
+	}
+	w.WriteHeader(http.StatusOK)
 }
 
 // meetingIDIn reads the id in the path. One that is not a UUID is no meeting's, and
@@ -179,6 +212,8 @@ type meetingAttributes struct {
 	Status    string            `json:"status"`
 	Limits    *limitsAttributes `json:"limits"`
 	CreatedAt string            `json:"created_at"`
+	// EndedAt is null while the meeting is open.
+	EndedAt *string `json:"ended_at"`
 }
 
 type limitsAttributes struct {
@@ -211,6 +246,10 @@ func documentOf(m meeting.Meeting) resourceDocument {
 	}
 	if m.Limits != nil {
 		attributes.Limits = &limitsAttributes{Participants: m.Limits.Participants, Minutes: m.Limits.Minutes}
+	}
+	if m.Status == meeting.StatusEnded {
+		endedAt := m.EndedAt.UTC().Format(dateTimeLayout)
+		attributes.EndedAt = &endedAt
 	}
 
 	return resourceDocument{

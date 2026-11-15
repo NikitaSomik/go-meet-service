@@ -32,14 +32,18 @@ const (
 	// instead of holding the request.
 	monolithAnswersWithin = 2 * time.Second
 
-	// The first join of a meeting waits on LiveKit while it holds the meeting; past this,
-	// Meet answers 503 and lets the next join try.
+	// The first join of a meeting and its end wait on LiveKit while they hold the meeting;
+	// past this, Meet answers 503 and lets the next one try.
 	liveKitAnswersWithin = 2 * time.Second
 
-	// A join that finds another one opening the room waits for it; this is a little more
-	// than LiveKit is given, so that a room which opens just in time lets the waiting join
-	// in. Past it, Meet answers 503 and gives the database connection back.
-	joinsWaitForARoomAtMost = 3 * time.Second
+	// A join or an end that finds another one holding the meeting waits for it; this is a
+	// little more than LiveKit is given, so that a room which opens just in time lets the
+	// waiting join in. Past it, Meet answers 503 and gives the database connection back.
+	meetingIsWaitedForAtMost = 3 * time.Second
+
+	// How late a meeting may end after its minutes are up: the meetings out of time are
+	// looked for this often.
+	meetingsOutOfTimeAreEndedEvery = 10 * time.Second
 
 	migrateCommand = "migrate"
 )
@@ -96,14 +100,31 @@ func serve(ctx context.Context, lookupEnv func(string) (string, bool), logger *s
 	defer db.Close()
 
 	access := monolith.NewAccess(cfg.MonolithURL, cfg.MonolithServiceToken, monolithAnswersWithin)
-	meetings := postgres.NewMeetings(db, joinsWaitForARoomAtMost)
+	meetings := postgres.NewMeetings(db, meetingIsWaitedForAtMost)
 	reader := meeting.NewReader(access, meetings)
-	rooms := livekit.NewRooms(livekit.Server{
+	liveKit := livekit.Server{
 		URL:       cfg.LiveKitURL,
 		PublicURL: cfg.LiveKitPublicURL,
 		APIKey:    cfg.LiveKitAPIKey,
 		APISecret: cfg.LiveKitAPISecret,
-	}, liveKitAnswersWithin)
+	}
+	rooms := livekit.NewRooms(liveKit, liveKitAnswersWithin)
+	ender := meeting.NewEnder(reader, meetings, rooms, livekit.NewWebhooks(liveKit), time.Now, logger)
+
+	// The rounds stop with Meet, and Meet waits for the one it is in.
+	keepingTime, stopKeepingTime := context.WithCancel(ctx)
+	ticker := time.NewTicker(meetingsOutOfTimeAreEndedEvery)
+	timeKept := make(chan struct{})
+	go func() {
+		defer close(timeKept)
+		ender.KeepTime(keepingTime, ticker.C)
+	}()
+	defer func() {
+		ticker.Stop()
+		stopKeepingTime()
+		<-timeKept
+	}()
+
 	server := &http.Server{
 		Addr: cfg.ListenAddr,
 		Handler: httpapi.NewRouter(
@@ -112,6 +133,7 @@ func serve(ctx context.Context, lookupEnv func(string) (string, bool), logger *s
 			meeting.NewStarter(access, meetings, time.Now),
 			reader,
 			meeting.NewJoiner(reader, meetings, rooms, logger),
+			ender,
 			logger,
 		),
 		ReadHeaderTimeout: readHeaderWithin,
