@@ -77,7 +77,8 @@ func refusalOf(err error) (status int, refusal errorObject) {
 		return http.StatusMethodNotAllowed, errorObject{Detail: "Method Not Allowed."}
 	case errors.Is(err, meeting.ErrEnded):
 		return http.StatusConflict, errorObject{Detail: "The meeting has ended."}
-	case errors.Is(err, meeting.ErrAccessUnknown), errors.Is(err, meeting.ErrRoomNotOpened):
+	case errors.Is(err, meeting.ErrAccessUnknown), errors.Is(err, meeting.ErrRoomNotOpened),
+		errors.Is(err, meeting.ErrRoomBeingOpened):
 		return http.StatusServiceUnavailable, errorObject{Detail: "Service Unavailable."}
 	case errors.Is(err, errBodyNotSentAsJSON):
 		return http.StatusUnsupportedMediaType, errorObject{
@@ -107,6 +108,8 @@ func refuse(w http.ResponseWriter, r *http.Request, logger *slog.Logger, err err
 		logMonolithNotSaying(r, logger, err)
 	case errors.Is(err, meeting.ErrRoomNotOpened):
 		logLiveKitNotOpening(r, logger, err)
+	case errors.Is(err, meeting.ErrRoomBeingOpened):
+		logger.WarnContext(r.Context(), "refused: another join was still opening the room of the meeting", "error", err)
 	case status == http.StatusInternalServerError:
 		logger.ErrorContext(r.Context(), "refused: an error Meet has no answer for", "error", err)
 	}

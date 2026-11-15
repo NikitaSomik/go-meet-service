@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"time"
 	"uuid"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/nikitasomik/go-meet-service/internal/meeting"
@@ -16,11 +18,13 @@ import (
 const rollsBackWithin = 5 * time.Second
 
 type Meetings struct {
-	db *pgxpool.Pool
+	db              *pgxpool.Pool
+	holdsWaitAtMost time.Duration
 }
 
-func NewMeetings(db *pgxpool.Pool) *Meetings {
-	return &Meetings{db: db}
+// NewMeetings takes how long a HoldForRoom waits for a meeting that another one holds.
+func NewMeetings(db *pgxpool.Pool, holdsWaitAtMost time.Duration) *Meetings {
+	return &Meetings{db: db, holdsWaitAtMost: holdsWaitAtMost}
 }
 
 func (m *Meetings) Add(ctx context.Context, started meeting.Meeting) error {
@@ -52,8 +56,12 @@ func (m *Meetings) Find(ctx context.Context, id uuid.UUID) (meeting.Meeting, err
 	return found, nil
 }
 
+// lockNotAvailable is PostgreSQL's code for a lock not had within lock_timeout.
+const lockNotAvailable = "55P03"
+
 // HoldForRoom locks the meeting's row until the room is stored, so a second call for the
-// same meeting waits here and then reads what the first one kept.
+// same meeting waits here and then reads what the first one kept. One that waits longer
+// than Meetings was told gives up with meeting.ErrRoomBeingOpened.
 func (m *Meetings) HoldForRoom(
 	ctx context.Context,
 	id uuid.UUID,
@@ -71,8 +79,16 @@ func (m *Meetings) HoldForRoom(
 		_ = tx.Rollback(letGo)
 	}()
 
+	waitAtMost := strconv.FormatInt(m.holdsWaitAtMost.Milliseconds(), 10) + "ms"
+	if _, err := tx.Exec(ctx, `SELECT set_config('lock_timeout', $1, true)`, waitAtMost); err != nil {
+		return meeting.Meeting{}, fmt.Errorf("hold meeting %s: %w", id, err)
+	}
 	row := tx.QueryRow(ctx, `SELECT `+meetingColumns+` FROM meetings WHERE id = $1 FOR UPDATE`, [16]byte(id))
 	held, err := meetingIn(row)
+	var refused *pgconn.PgError
+	if errors.As(err, &refused) && refused.Code == lockNotAvailable {
+		return meeting.Meeting{}, fmt.Errorf("hold meeting %s, for %s: %w", id, m.holdsWaitAtMost, meeting.ErrRoomBeingOpened)
+	}
 	if err != nil {
 		return meeting.Meeting{}, fmt.Errorf("hold meeting %s: %w", id, err)
 	}

@@ -20,7 +20,8 @@ type Meetings interface {
 	// HoldForRoom holds the meeting of the id, so that a second call for it waits for
 	// this one, and runs open with the meeting as it is then. When open succeeds the
 	// meeting is kept as having a room and returned so; when it fails nothing is kept and
-	// its error is returned. It fails with ErrNotFound when no meeting has the id.
+	// its error is returned. It fails with ErrNotFound when no meeting has the id, and
+	// with ErrRoomBeingOpened when another call holds the meeting for too long.
 	HoldForRoom(ctx context.Context, id uuid.UUID, open func(ctx context.Context, held Meeting) error) (Meeting, error)
 }
 

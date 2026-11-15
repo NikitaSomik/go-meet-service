@@ -17,6 +17,9 @@ import (
 	"github.com/nikitasomik/go-meet-service/internal/postgres"
 )
 
+// Long enough for a hold that is expected to get the meeting, under the race detector.
+const holdsWaitAtMost = 5 * time.Second
+
 func migratedDatabase(t *testing.T) *pgxpool.Pool {
 	t.Helper()
 
@@ -55,7 +58,7 @@ func TestFindGivesBackTheMeetingThatWasAdded(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			meetings := postgres.NewMeetings(migratedDatabase(t))
+			meetings := postgres.NewMeetings(migratedDatabase(t), holdsWaitAtMost)
 			added := openMeeting(limits)
 
 			if err := meetings.Add(t.Context(), added); err != nil {
@@ -79,7 +82,7 @@ func TestFindGivesBackTheMeetingThatWasAdded(t *testing.T) {
 
 func TestFindSaysNotFoundForAnIDNoMeetingHas(t *testing.T) {
 	t.Parallel()
-	meetings := postgres.NewMeetings(migratedDatabase(t))
+	meetings := postgres.NewMeetings(migratedDatabase(t), holdsWaitAtMost)
 
 	_, err := meetings.Find(t.Context(), uuid.NewV7())
 
@@ -111,7 +114,7 @@ func TestTheTableRefusesAMeetingThatCannotBe(t *testing.T) {
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			meetings := postgres.NewMeetings(migratedDatabase(t))
+			meetings := postgres.NewMeetings(migratedDatabase(t), holdsWaitAtMost)
 			impossible := openMeeting(&meeting.Limits{Participants: 10, Minutes: 120})
 			c.change(&impossible)
 
@@ -145,7 +148,7 @@ func roomOpens(context.Context, meeting.Meeting) error { return nil }
 
 func TestHoldForRoomKeepsThatTheMeetingHasARoom(t *testing.T) {
 	t.Parallel()
-	meetings := postgres.NewMeetings(migratedDatabase(t))
+	meetings := postgres.NewMeetings(migratedDatabase(t), holdsWaitAtMost)
 	added := openMeeting(&meeting.Limits{Participants: 10, Minutes: 120})
 	if err := meetings.Add(t.Context(), added); err != nil {
 		t.Fatalf("Add: %v", err)
@@ -180,7 +183,7 @@ func TestHoldForRoomKeepsThatTheMeetingHasARoom(t *testing.T) {
 
 func TestHoldForRoomKeepsNoRoomThatWasNotOpened(t *testing.T) {
 	t.Parallel()
-	meetings := postgres.NewMeetings(migratedDatabase(t))
+	meetings := postgres.NewMeetings(migratedDatabase(t), holdsWaitAtMost)
 	added := openMeeting(nil)
 	if err := meetings.Add(t.Context(), added); err != nil {
 		t.Fatalf("Add: %v", err)
@@ -204,7 +207,7 @@ func TestHoldForRoomKeepsNoRoomThatWasNotOpened(t *testing.T) {
 
 func TestHoldForRoomSaysNotFoundForAnIDNoMeetingHasAndOpensNothing(t *testing.T) {
 	t.Parallel()
-	meetings := postgres.NewMeetings(migratedDatabase(t))
+	meetings := postgres.NewMeetings(migratedDatabase(t), holdsWaitAtMost)
 
 	opened := false
 	_, err := meetings.HoldForRoom(t.Context(), uuid.NewV7(), func(context.Context, meeting.Meeting) error {
@@ -220,10 +223,48 @@ func TestHoldForRoomSaysNotFoundForAnIDNoMeetingHasAndOpensNothing(t *testing.T)
 	}
 }
 
+func TestASecondHoldGivesUpWhenTheFirstHoldsTheMeetingTooLong(t *testing.T) {
+	t.Parallel()
+	meetings := postgres.NewMeetings(migratedDatabase(t), 50*time.Millisecond)
+	added := openMeeting(nil)
+	if err := meetings.Add(t.Context(), added); err != nil {
+		t.Fatalf("Add: %v", err)
+	}
+
+	var (
+		errOfSecond  error
+		secondOpened bool
+	)
+	_, err := meetings.HoldForRoom(t.Context(), added.ID, func(ctx context.Context, _ meeting.Meeting) error {
+		_, errOfSecond = meetings.HoldForRoom(ctx, added.ID, func(context.Context, meeting.Meeting) error {
+			secondOpened = true
+			return nil
+		})
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("the first HoldForRoom: %v", err)
+	}
+
+	if !errors.Is(errOfSecond, meeting.ErrRoomBeingOpened) {
+		t.Errorf("the second hold got %v, want meeting.ErrRoomBeingOpened", errOfSecond)
+	}
+	if secondOpened {
+		t.Error("the second hold opened a room while the first held the meeting")
+	}
+	found, err := meetings.Find(t.Context(), added.ID)
+	if err != nil {
+		t.Fatalf("Find: %v", err)
+	}
+	if !found.HasRoom {
+		t.Error("found the meeting without a room, want the first hold's room kept")
+	}
+}
+
 func TestASecondHoldOfAMeetingWaitsForTheFirstAndSeesItsRoom(t *testing.T) {
 	t.Parallel()
 	db := migratedDatabase(t)
-	meetings := postgres.NewMeetings(db)
+	meetings := postgres.NewMeetings(db, holdsWaitAtMost)
 	added := openMeeting(nil)
 	if err := meetings.Add(t.Context(), added); err != nil {
 		t.Fatalf("Add: %v", err)

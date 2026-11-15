@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 	"uuid"
 
 	"github.com/nikitasomik/go-meet-service/internal/meeting"
@@ -279,6 +280,31 @@ func TestJoiningAMeetingAnswers503WhileLiveKitDoesNotOpenItsRoom(t *testing.T) {
 	if rooms := s.liveKit.roomsOpened(); len(rooms) != 1 {
 		t.Errorf("%d rooms were opened once LiveKit was back, want one", len(rooms))
 	}
+}
+
+func TestJoiningAMeetingAnswers503WhenAnotherJoinIsStillOpeningItsRoom(t *testing.T) {
+	t.Parallel()
+	s := newStandWithJoinsWaitingAtMost(t, 50*time.Millisecond)
+	workspaceID := newWorkspaceID()
+	s.monolith.memberHas(workspaceID, owner, ownersPermissions, limitsOfTeam)
+	s.monolith.memberHas(workspaceID, viewer, viewersPermissions, limitsOfTeam)
+	id := s.idOfMeetingStartedByOwner(t, workspaceID)
+
+	// The second join arrives while LiveKit is opening the room for the first.
+	var second answer
+	s.liveKit.whileOpening = func() { second = s.joinMeeting(t, s.tokenOf(t, viewer), id) }
+	first := s.joinMeeting(t, s.tokenOf(t, owner), id)
+
+	assertAnswer(t, first, http.StatusOK, roomDocument(id, owner))
+	assertAnswer(t, second, http.StatusServiceUnavailable, errorDocument("503", "Service Unavailable."))
+	if rooms := s.liveKit.roomsOpened(); len(rooms) != 1 {
+		t.Errorf("%d rooms were opened, want the first join's only", len(rooms))
+	}
+
+	s.liveKit.whileOpening = nil
+	again := s.joinMeeting(t, s.tokenOf(t, viewer), id)
+
+	assertAnswer(t, again, http.StatusOK, roomDocument(id, viewer))
 }
 
 func TestJoiningAMeetingThatHasARoomDoesNotNeedLiveKit(t *testing.T) {

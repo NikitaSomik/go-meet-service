@@ -36,6 +36,11 @@ const (
 	// Meet answers 503 and lets the next join try.
 	liveKitAnswersWithin = 2 * time.Second
 
+	// A join that finds another one opening the room waits for it; this is a little more
+	// than LiveKit is given, so that a room which opens just in time lets the waiting join
+	// in. Past it, Meet answers 503 and gives the database connection back.
+	joinsWaitForARoomAtMost = 3 * time.Second
+
 	migrateCommand = "migrate"
 )
 
@@ -91,7 +96,7 @@ func serve(ctx context.Context, lookupEnv func(string) (string, bool), logger *s
 	defer db.Close()
 
 	access := monolith.NewAccess(cfg.MonolithURL, cfg.MonolithServiceToken, monolithAnswersWithin)
-	meetings := postgres.NewMeetings(db)
+	meetings := postgres.NewMeetings(db, joinsWaitForARoomAtMost)
 	reader := meeting.NewReader(access, meetings)
 	rooms := livekit.NewRooms(livekit.Server{
 		URL:       cfg.LiveKitURL,

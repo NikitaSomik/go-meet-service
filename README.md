@@ -70,7 +70,7 @@ with a JSON:API error document:
 | `405` | A path of the API asked with a method it does not take; `Allow` names the one it takes |
 | `409` | A member joins a meeting that has ended |
 | `422` | `workspace_id` is missing, empty or not a UUID |
-| `503` | The monolith is down, slow (2 seconds) or answers something unexpected: Meet never guesses a permission. Or LiveKit does not open the room of a first join within 2 seconds |
+| `503` | The monolith is down, slow (2 seconds) or answers something unexpected: Meet never guesses a permission. Or LiveKit does not open the room of a first join within 2 seconds, or a join has waited 3 seconds for another one that is opening the room |
 
 Meet is configured by environment variables only. Each is required, and a missing one
 stops Meet at start with a message that names it:

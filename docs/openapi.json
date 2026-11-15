@@ -498,7 +498,7 @@
                         }
                     },
                     "503": {
-                        "description": "The monolith is down, does not answer within 2 seconds or answers something unexpected, or LiveKit does not open the room within 2 seconds on the first join. Nothing is kept of a room that was not opened: the next join tries again",
+                        "description": "The monolith is down, does not answer within 2 seconds or answers something unexpected, or LiveKit does not open the room within 2 seconds on the first join. Nothing is kept of a room that was not opened: the next join tries again. Also a join that has waited 3 seconds for another join that is opening the room",
                         "content": {
                             "application/vnd.api+json": {
                                 "schema": {

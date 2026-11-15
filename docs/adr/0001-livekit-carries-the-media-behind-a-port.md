@@ -42,7 +42,9 @@ not Meet.
   told. Inside Docker they differ.
 - **That a meeting has a room is kept with the meeting**, set under a lock on its row once
   LiveKit has opened the room. A room LiveKit did not open is not remembered, so the next
-  join tries again; opening a room that exists changes nothing in LiveKit.
+  join tries again; opening a room that exists changes nothing in LiveKit. A join that
+  finds another one opening the room waits for it three seconds, then is refused with
+  `503`: while LiveKit is slow, waiting joins do not pile up on the database.
 - **Tests replace LiveKit with a fake behind the port.** The adapter is tested on what it
   produces — the token's identity, room and grants, decoded — not against a running server.
 - **In development LiveKit runs in docker compose in dev mode**, with its built-in key.

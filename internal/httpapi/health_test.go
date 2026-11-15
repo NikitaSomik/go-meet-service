@@ -68,7 +68,7 @@ func getHealth(t *testing.T, databaseURL string) int {
 
 	now := time.Now
 	unreachableMonolith := monolith.NewAccess(&url.URL{Scheme: "http", Host: "monolith.invalid"}, serviceToken, monolithAnswersWithin)
-	meetings := postgres.NewMeetings(pool)
+	meetings := postgres.NewMeetings(pool, joinsWaitAtMost)
 	reader := meeting.NewReader(unreachableMonolith, meetings)
 	server := httptest.NewServer(httpapi.NewRouter(
 		pool,

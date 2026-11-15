@@ -20,6 +20,9 @@ var (
 	// ErrRoomNotOpened says LiveKit did not open the room of a meeting: it was down, slow
 	// or refused. Nobody joins a meeting whose room Meet does not know to exist.
 	ErrRoomNotOpened = errors.New("LiveKit did not open the room of the meeting")
+	// ErrRoomBeingOpened says another join has been opening the room for longer than a
+	// join waits. The one who asked may ask again.
+	ErrRoomBeingOpened = errors.New("another join is still opening the room of the meeting")
 )
 
 // RoomNotOpenedError is an ErrRoomNotOpened with the meeting and how long LiveKit was

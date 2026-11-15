@@ -37,6 +37,10 @@ const (
 	// Long enough for a loopback answer under the race detector; the stand of a silent
 	// monolith takes a shorter one.
 	monolithAnswersWithin = 2 * time.Second
+
+	// Long enough for a join that is expected to get its meeting, under the race detector;
+	// the stand of a room that opens slowly takes a shorter one.
+	joinsWaitAtMost = 5 * time.Second
 )
 
 // stand is Meet as it runs: the real router, PostgreSQL and client of the monolith, with
@@ -58,6 +62,16 @@ func newStand(t *testing.T) *stand {
 }
 
 func newStandWithMonolithAnsweringWithin(t *testing.T, answersWithin time.Duration) *stand {
+	t.Helper()
+	return newStandWaiting(t, answersWithin, joinsWaitAtMost)
+}
+
+func newStandWithJoinsWaitingAtMost(t *testing.T, waitAtMost time.Duration) *stand {
+	t.Helper()
+	return newStandWaiting(t, monolithAnswersWithin, waitAtMost)
+}
+
+func newStandWaiting(t *testing.T, answersWithin, joinsWaitAtMost time.Duration) *stand {
 	t.Helper()
 
 	databaseURL := os.Getenv("TEST_DATABASE_URL")
@@ -83,7 +97,7 @@ func newStandWithMonolithAnsweringWithin(t *testing.T, answersWithin time.Durati
 		t.Fatalf("the monolith's URL: %v", err)
 	}
 	access := monolith.NewAccess(monolithURL, serviceToken, answersWithin)
-	meetings := postgres.NewMeetings(pool)
+	meetings := postgres.NewMeetings(pool, joinsWaitAtMost)
 	liveKit := &fakeLiveKit{}
 	reader := meeting.NewReader(access, meetings)
 
