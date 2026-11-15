@@ -1,9 +1,11 @@
 package postgres_test
 
 import (
+	"context"
 	"errors"
 	"os"
 	"reflect"
+	"sync"
 	"testing"
 	"time"
 	"uuid"
@@ -135,4 +137,154 @@ func TestTheTableRefusesOneLimitWithoutTheOther(t *testing.T) {
 	if !errors.As(err, &refused) || refused.ConstraintName != "meetings_limits_come_together" {
 		t.Errorf("got %v, want the constraint meetings_limits_come_together to refuse it", err)
 	}
+}
+
+var errChangeRefused = errors.New("the change was refused")
+
+func giveRoom(_ context.Context, held *meeting.Meeting) error {
+	held.HasRoom = true
+	return nil
+}
+
+func TestUpdateKeepsThatTheMeetingHasARoom(t *testing.T) {
+	t.Parallel()
+	meetings := postgres.NewMeetings(migratedDatabase(t))
+	added := openMeeting(&meeting.Limits{Participants: 10, Minutes: 120})
+	if err := meetings.Add(t.Context(), added); err != nil {
+		t.Fatalf("Add: %v", err)
+	}
+
+	var held meeting.Meeting
+	updated, err := meetings.Update(t.Context(), added.ID, func(ctx context.Context, m *meeting.Meeting) error {
+		held = *m
+		return giveRoom(ctx, m)
+	})
+	if err != nil {
+		t.Fatalf("Update: %v", err)
+	}
+
+	want := added
+	want.CreatedAt = held.CreatedAt
+	if !reflect.DeepEqual(held, want) || !held.CreatedAt.Equal(added.CreatedAt) {
+		t.Errorf("the change was given %+v, want the meeting as it was added, %+v", held, added)
+	}
+	want.HasRoom = true
+	if !reflect.DeepEqual(updated, want) {
+		t.Errorf("got %+v, want %+v", updated, want)
+	}
+	found, err := meetings.Find(t.Context(), added.ID)
+	if err != nil {
+		t.Fatalf("Find: %v", err)
+	}
+	if !found.HasRoom {
+		t.Error("found the meeting without a room, want it kept with one")
+	}
+}
+
+func TestUpdateKeepsNothingWhenTheChangeFails(t *testing.T) {
+	t.Parallel()
+	meetings := postgres.NewMeetings(migratedDatabase(t))
+	added := openMeeting(nil)
+	if err := meetings.Add(t.Context(), added); err != nil {
+		t.Fatalf("Add: %v", err)
+	}
+
+	_, err := meetings.Update(t.Context(), added.ID, func(_ context.Context, held *meeting.Meeting) error {
+		held.HasRoom = true
+		return errChangeRefused
+	})
+
+	if !errors.Is(err, errChangeRefused) {
+		t.Errorf("got %v, want the change's own error", err)
+	}
+	found, findErr := meetings.Find(t.Context(), added.ID)
+	if findErr != nil {
+		t.Fatalf("Find: %v", findErr)
+	}
+	if found.HasRoom {
+		t.Error("found the meeting with a room, want nothing kept of a change that failed")
+	}
+}
+
+func TestUpdateSaysNotFoundForAnIDNoMeetingHasAndChangesNothing(t *testing.T) {
+	t.Parallel()
+	meetings := postgres.NewMeetings(migratedDatabase(t))
+
+	changed := false
+	_, err := meetings.Update(t.Context(), uuid.NewV7(), func(context.Context, *meeting.Meeting) error {
+		changed = true
+		return nil
+	})
+
+	if !errors.Is(err, meeting.ErrNotFound) {
+		t.Errorf("got %v, want meeting.ErrNotFound", err)
+	}
+	if changed {
+		t.Error("the change ran for a meeting that does not exist")
+	}
+}
+
+func TestASecondUpdateOfAMeetingWaitsForTheFirstAndSeesWhatItKept(t *testing.T) {
+	t.Parallel()
+	db := migratedDatabase(t)
+	meetings := postgres.NewMeetings(db)
+	added := openMeeting(nil)
+	if err := meetings.Add(t.Context(), added); err != nil {
+		t.Fatalf("Add: %v", err)
+	}
+
+	var (
+		secondIsIn      = make(chan struct{})
+		secondFoundRoom bool
+		second          sync.WaitGroup
+	)
+	_, err := meetings.Update(t.Context(), added.ID, func(ctx context.Context, held *meeting.Meeting) error {
+		second.Go(func() {
+			_, err := meetings.Update(ctx, added.ID, func(_ context.Context, held *meeting.Meeting) error {
+				secondFoundRoom = held.HasRoom
+				close(secondIsIn)
+				return nil
+			})
+			if err != nil {
+				t.Errorf("the second Update: %v", err)
+			}
+		})
+		// The first change ends once the second update is either in its own change, which
+		// the row lock forbids, or waiting for a lock in the database.
+		for {
+			select {
+			case <-secondIsIn:
+				return giveRoom(ctx, held)
+			default:
+			}
+			if someoneWaitsToHoldAMeeting(ctx, t, db) {
+				return giveRoom(ctx, held)
+			}
+		}
+	})
+	if err != nil {
+		t.Fatalf("the first Update: %v", err)
+	}
+	second.Wait()
+
+	if !secondFoundRoom {
+		t.Error("the second update found the meeting without a room, want it to wait for the first and see its room")
+	}
+}
+
+// someoneWaitsToHoldAMeeting says whether an Update waits for a meeting's row. It cannot
+// tell whose: a statement's parameters are not shown.
+func someoneWaitsToHoldAMeeting(ctx context.Context, t *testing.T, db *pgxpool.Pool) bool {
+	t.Helper()
+
+	var waits bool
+	err := db.QueryRow(ctx,
+		`SELECT EXISTS (
+			SELECT 1 FROM pg_stat_activity
+			WHERE wait_event_type = 'Lock' AND query LIKE '%FROM meetings WHERE id = $1 FOR UPDATE' AND pid <> pg_backend_pid()
+		)`).Scan(&waits)
+	if err != nil {
+		t.Fatalf("ask the database who waits: %v", err)
+	}
+	return waits
 }

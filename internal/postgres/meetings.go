@@ -27,10 +27,9 @@ func (m *Meetings) Add(ctx context.Context, started meeting.Meeting) error {
 	}
 
 	_, err := m.db.Exec(ctx,
-		`INSERT INTO meetings (id, workspace_id, creator_id, status, participants_limit, minutes_limit, created_at)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+		`INSERT INTO meetings (`+meetingColumns+`) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
 		[16]byte(started.ID), [16]byte(started.WorkspaceID), int64(started.CreatorID), string(started.Status),
-		participantsLimit, minutesLimit, started.CreatedAt,
+		participantsLimit, minutesLimit, started.CreatedAt, started.HasRoom,
 	)
 	if err != nil {
 		return fmt.Errorf("store meeting %s: %w", started.ID, err)
@@ -38,8 +37,51 @@ func (m *Meetings) Add(ctx context.Context, started meeting.Meeting) error {
 	return nil
 }
 
+const meetingColumns = `id, workspace_id, creator_id, status, participants_limit, minutes_limit, created_at, has_room`
+
 // Find returns meeting.ErrNotFound when no meeting has the id.
 func (m *Meetings) Find(ctx context.Context, id uuid.UUID) (meeting.Meeting, error) {
+	row := m.db.QueryRow(ctx, `SELECT `+meetingColumns+` FROM meetings WHERE id = $1`, [16]byte(id))
+	found, err := meetingIn(row)
+	if err != nil {
+		return meeting.Meeting{}, fmt.Errorf("load meeting %s: %w", id, err)
+	}
+	return found, nil
+}
+
+// Update holds the meeting's row until what the change left is stored, so a second Update
+// of the same meeting waits here and then reads what the first one kept.
+func (m *Meetings) Update(
+	ctx context.Context,
+	id uuid.UUID,
+	change func(ctx context.Context, held *meeting.Meeting) error,
+) (meeting.Meeting, error) {
+	tx, err := m.db.Begin(ctx)
+	if err != nil {
+		return meeting.Meeting{}, fmt.Errorf("update meeting %s: %w", id, err)
+	}
+	// After a commit this does nothing; before one it lets the row go.
+	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+
+	row := tx.QueryRow(ctx, `SELECT `+meetingColumns+` FROM meetings WHERE id = $1 FOR UPDATE`, [16]byte(id))
+	held, err := meetingIn(row)
+	if err != nil {
+		return meeting.Meeting{}, fmt.Errorf("hold meeting %s: %w", id, err)
+	}
+	if err := change(ctx, &held); err != nil {
+		return meeting.Meeting{}, err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE meetings SET has_room = $2 WHERE id = $1`, [16]byte(id), held.HasRoom); err != nil {
+		return meeting.Meeting{}, fmt.Errorf("update meeting %s: %w", id, err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return meeting.Meeting{}, fmt.Errorf("update meeting %s: %w", id, err)
+	}
+	return held, nil
+}
+
+// meetingIn reads a row of meetingColumns; a row that is not there is meeting.ErrNotFound.
+func meetingIn(row pgx.Row) (meeting.Meeting, error) {
 	var (
 		meetingID, workspaceID          [16]byte
 		creatorID                       int64
@@ -47,16 +89,12 @@ func (m *Meetings) Find(ctx context.Context, id uuid.UUID) (meeting.Meeting, err
 		participantsLimit, minutesLimit *int
 		found                           = meeting.Meeting{}
 	)
-	err := m.db.QueryRow(ctx,
-		`SELECT id, workspace_id, creator_id, status, participants_limit, minutes_limit, created_at
-		 FROM meetings WHERE id = $1`,
-		[16]byte(id),
-	).Scan(&meetingID, &workspaceID, &creatorID, &status, &participantsLimit, &minutesLimit, &found.CreatedAt)
+	err := row.Scan(&meetingID, &workspaceID, &creatorID, &status, &participantsLimit, &minutesLimit, &found.CreatedAt, &found.HasRoom)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return meeting.Meeting{}, fmt.Errorf("load meeting %s: %w", id, meeting.ErrNotFound)
+		return meeting.Meeting{}, meeting.ErrNotFound
 	}
 	if err != nil {
-		return meeting.Meeting{}, fmt.Errorf("load meeting %s: %w", id, err)
+		return meeting.Meeting{}, err
 	}
 
 	found.ID, found.WorkspaceID = meetingID, workspaceID

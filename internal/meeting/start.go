@@ -17,6 +17,11 @@ type Meetings interface {
 	Add(ctx context.Context, started Meeting) error
 	// Find fails with ErrNotFound when no meeting has the id.
 	Find(ctx context.Context, id uuid.UUID) (Meeting, error)
+	// Update holds the meeting of the id, so that a second Update of it waits for this
+	// one, lets change alter it, and keeps whether it has a room. When change fails,
+	// nothing is kept and its error is returned. It fails with ErrNotFound when no meeting
+	// has the id.
+	Update(ctx context.Context, id uuid.UUID, change func(ctx context.Context, held *Meeting) error) (Meeting, error)
 }
 
 type Starter struct {
