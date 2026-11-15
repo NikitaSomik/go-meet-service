@@ -21,8 +21,16 @@ type Meetings interface {
 	// this one, and runs open with the meeting as it is then. When open succeeds the
 	// meeting is kept as having a room and returned so; when it fails nothing is kept and
 	// its error is returned. It fails with ErrNotFound when no meeting has the id, and
-	// with ErrRoomBeingOpened when another call holds the meeting for too long.
+	// with ErrHeldTooLong when another call holds the meeting for too long.
 	HoldForRoom(ctx context.Context, id uuid.UUID, open func(ctx context.Context, held Meeting) error) (Meeting, error)
+	// HoldToEnd holds the meeting of the id as HoldForRoom does and runs end with the
+	// meeting as it is then. The meeting that end returns is kept, with its status and
+	// when it ended, and returned; when end fails nothing is kept and its error is
+	// returned. It fails with ErrNotFound and ErrHeldTooLong as HoldForRoom does.
+	HoldToEnd(ctx context.Context, id uuid.UUID, end func(ctx context.Context, held Meeting) (Meeting, error)) (Meeting, error)
+	// OutOfTime returns the open meetings whose minutes had run out at the moment. A
+	// meeting without limits never runs out.
+	OutOfTime(ctx context.Context, at time.Time) ([]Meeting, error)
 }
 
 type Starter struct {

@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
+	"time"
 	"uuid"
 
 	"github.com/nikitasomik/go-meet-service/internal/meeting"
@@ -87,11 +90,63 @@ func (f *fakeMeetings) HoldForRoom(ctx context.Context, id uuid.UUID, open func(
 	return held, nil
 }
 
-// fakeRooms opens rooms as LiveKit would and remembers for which meetings; while down, it
-// opens none.
+// HoldToEnd is the one of a single goroutine, as HoldForRoom is.
+func (f *fakeMeetings) HoldToEnd(
+	ctx context.Context,
+	id uuid.UUID,
+	end func(ctx context.Context, held meeting.Meeting) (meeting.Meeting, error),
+) (meeting.Meeting, error) {
+	held, err := f.Find(ctx, id)
+	if err != nil {
+		return meeting.Meeting{}, err
+	}
+	if f.changedMeanwhile != nil {
+		f.changedMeanwhile(&held)
+		f.kept[id] = held
+	}
+	ended, err := end(ctx, held)
+	if err != nil {
+		return meeting.Meeting{}, err
+	}
+	f.kept[id] = ended
+	return ended, nil
+}
+
+// OutOfTime gives the meetings in the order they were started, so that a test knows which
+// one is ended first.
+func (f *fakeMeetings) OutOfTime(_ context.Context, at time.Time) ([]meeting.Meeting, error) {
+	if f.failed {
+		return nil, errStorageFailed
+	}
+	var outOfTime []meeting.Meeting
+	for _, kept := range f.kept {
+		if kept.Status != meeting.StatusOpen || kept.Limits == nil {
+			continue
+		}
+		if !kept.CreatedAt.Add(time.Duration(kept.Limits.Minutes) * time.Minute).After(at) {
+			outOfTime = append(outOfTime, kept)
+		}
+	}
+	slices.SortFunc(outOfTime, func(a, b meeting.Meeting) int { return a.CreatedAt.Compare(b.CreatedAt) })
+	return outOfTime, nil
+}
+
+// fakeRooms opens and closes rooms as LiveKit would and remembers for which meetings;
+// while down, it does neither.
 type fakeRooms struct {
 	opened []meeting.Meeting
+	closed []meeting.Meeting
 	down   bool
+	// closesNoRoomOf is a meeting whose room LiveKit does not close.
+	closesNoRoomOf uuid.UUID
+}
+
+func (f *fakeRooms) Close(_ context.Context, of meeting.Meeting) error {
+	if f.down || of.ID == f.closesNoRoomOf {
+		return meeting.ErrRoomNotClosed
+	}
+	f.closed = append(f.closed, of)
+	return nil
 }
 
 func (f *fakeRooms) Open(_ context.Context, of meeting.Meeting) error {
@@ -108,4 +163,28 @@ func (f *fakeRooms) EntryFor(joined meeting.Meeting, userID meeting.UserID) (mee
 		URL:       "wss://livekit.example.com",
 		Token:     fmt.Sprintf("the LiveKit token of user %d for the room %s", userID, joined.ID),
 	}, nil
+}
+
+// fakeWebhooks reads a webhook written as "<signature>" and "room_finished <room>": signed
+// when the signature is its own, about a finished room when the body says so, and not to
+// be read when the body is empty.
+type fakeWebhooks struct{}
+
+const fakeSignature = "signed by the fake LiveKit"
+
+func (fakeWebhooks) FinishedRoomIn(signature string, body []byte) (uuid.UUID, bool, error) {
+	if signature != fakeSignature {
+		return uuid.UUID{}, false, meeting.ErrWebhookNotSigned
+	}
+	if len(body) == 0 {
+		return uuid.UUID{}, false, meeting.ErrWebhookNotRead
+	}
+	event, room, _ := strings.Cut(string(body), " ")
+	if event != "room_finished" {
+		return uuid.UUID{}, false, nil
+	}
+	if meetingID, err := uuid.Parse(room); err == nil {
+		return meetingID, true, nil
+	}
+	return uuid.UUID{}, false, nil
 }
