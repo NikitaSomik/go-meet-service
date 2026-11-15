@@ -1,6 +1,6 @@
 # 0002. A meeting is open, then ended, and its end is learnt from LiveKit's signed webhook
 
-- Status: proposed
+- Status: accepted
 - Date: YYYY-MM-DD — when the decision reached `main`, taken from git history
 - Implemented in: #PR
 
@@ -22,19 +22,32 @@ ended the meeting itself.
   started, whether or not anyone has joined, and `ended` is final: an ended meeting is not
   joined, ended again or reopened.
 - **There is one transition, `open` → `ended`, in the meeting itself**, whatever the
-  source: the creator, the timer or the webhook. Ending an ended meeting changes nothing;
+  source: the creator, the time limit or the webhook. Ending an ended meeting changes nothing;
   what the caller is answered is the caller's matter (`409` for the creator, `200` for the
   webhook).
 - **When the creator ends the meeting or its time is up, Meet closes the room in LiveKit
-  and marks the meeting `ended` itself**, without waiting for the webhook.
+  and marks the meeting `ended` itself**, without waiting for the webhook. The room is
+  closed first: while LiveKit does not close it, the meeting stays `open`, the creator is
+  answered `503` and may ask again, and the time limit tries again at its next round. A
+  meeting is never `ended` in Meet with its room still running.
+- **An end holds the meeting, as a first join does.** Of an end and a first join at once,
+  either the join has opened the room, and the end closes it, or the join finds the
+  meeting `ended` and opens none. Whoever waits for the other more than three seconds is
+  answered `503`.
 - **When the last participant leaves, LiveKit closes the room, and Meet learns of it from
-  `room_finished`.** The webhook's signature is verified before its body is read; one that
+  `room_finished`.** The webhook's signature is verified before its body is parsed; one that
   is unsigned or wrongly signed is `401`. A webhook for a room no meeting has is ignored,
   and the same webhook twice changes nothing; both are answered `200`, so that LiveKit
   does not retry.
-- **The time limit is kept by a timer in Meet**, set from the limit fixed when the meeting
-  started. A meeting without a limit has no timer. When Meet starts, it ends the meetings
-  whose time ran out while it was down.
+- **The webhook's endpoint is `/internal/v1/livekit/webhook`**, outside `/api`, which is
+  all nginx routes to Meet from outside, as the monolith keeps `/internal` to itself.
+  LiveKit reaches Meet inside the network.
+- **The time limit is kept by a round every ten seconds**: Meet asks its database for the
+  open meetings whose minutes, counted from the start, are up, and ends each. A meeting
+  without a limit is never found. The first round runs when Meet starts, which ends the
+  meetings whose time ran out while it was down. A meeting ends at most ten seconds late.
+- **When a meeting ended is kept; who ended it is not.** No rule depends on it, and the
+  logs tell a time limit from the rest.
 - **The limits are fixed at the start** and stored with the meeting; a change of plan
   applies from the next meeting (0036).
 
@@ -52,6 +65,16 @@ ended the meeting itself.
 - **Waiting for `room_finished` in every case**, also after the creator's end. One path to
   `ended`, but the creator's request would answer before the meeting is ended, and a lost
   webhook would leave it `open` for ever.
+- **A timer in memory for each meeting**, set when it starts and again for every open
+  meeting when Meet starts. It ends a meeting at its second, not up to ten later. Lost
+  because it is three mechanisms where the round is one: the timers, a sweep at start for
+  what ran out while Meet was down, and a retry for a room LiveKit did not close. It also
+  holds state that a second instance of Meet would not see. This record proposed it; the
+  round replaced it when the end was built.
+- **Marking the meeting `ended` first and closing the room after.** The creator would
+  always get `204`. Lost because a room LiveKit did not close would go on with nobody
+  left to end it: the meeting is `ended`, so neither the creator nor the time limit tries
+  again.
 - **The time limit as LiveKit's own room timeout.** LiveKit bounds how long an empty room
   lives and how long it waits after the last departure, not how long a meeting may last.
 
@@ -62,9 +85,21 @@ ended the meeting itself.
 - A meeting whose `room_finished` never arrives and which has no time limit stays `open`.
   Accepted for now: with `BILLING_LIMITS` on, every meeting has a limit.
 - A meeting that is started and never joined has no room and gets no webhook; it ends by
-  its timer or its creator.
-- The timer lives in Meet's memory: one instance. A second instance would need the sweep
-  to run on a schedule or a lock on the meeting.
+  its time limit or its creator.
+- A join opens the room before anyone is in it. When nobody connects within LiveKit's
+  timeout for an empty room, five minutes by default, the room finishes and the meeting is
+  `ended` with nobody having been in it. Accepted: a meeting nobody came to in five
+  minutes is started again; the timeout is LiveKit's `room.empty_timeout`.
+- A webhook that LiveKit signed and Meet cannot read is answered `400` and logged as an
+  error: it means LiveKit writes its webhooks in a way this Meet does not know.
+- The round reads the database every ten seconds, through a partial index on the open
+  meetings that have a limit. Two instances of Meet would both run it; the hold on the
+  meeting makes the second one find it `ended`.
+- With LiveKit not creating rooms by itself, a meeting whose room LiveKit has closed and
+  whose `room_finished` was lost stays `open` with no room behind it: a join is answered a
+  token that does not connect, until the creator or the time limit ends the meeting.
+- A Meet that runs on the database of the tests ends their meetings by its own clock. The
+  tests start their meetings a century from now for that reason.
 - A meeting is looked up before the monolith is asked about its reader. So while the
   monolith does not answer, a meeting that exists answers `503` and an id no meeting has
   answers `404`: for that time an answer tells whether an id exists. Accepted, because an

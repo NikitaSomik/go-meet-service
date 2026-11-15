@@ -58,7 +58,8 @@
                                                 "participants": 10,
                                                 "minutes": 120
                                             },
-                                            "created_at": "2026-11-14T10:00:00+00:00"
+                                            "created_at": "2026-11-14T10:00:00+00:00",
+                                            "ended_at": null
                                         },
                                         "relationships": {
                                             "workspace": {
@@ -296,7 +297,8 @@
                                                 "participants": 10,
                                                 "minutes": 120
                                             },
-                                            "created_at": "2026-11-14T10:00:00+00:00"
+                                            "created_at": "2026-11-14T10:00:00+00:00",
+                                            "ended_at": null
                                         },
                                         "relationships": {
                                             "workspace": {
@@ -498,7 +500,271 @@
                         }
                     },
                     "503": {
-                        "description": "The monolith is down, does not answer within 2 seconds or answers something unexpected, or LiveKit does not open the room within 2 seconds on the first join. Nothing is kept of a room that was not opened: the next join tries again. Also a join that has waited 3 seconds for another join that is opening the room",
+                        "description": "The monolith is down, does not answer within 2 seconds or answers something unexpected, or LiveKit does not open the room within 2 seconds on the first join. Nothing is kept of a room that was not opened: the next join tries again. Also a join that has waited 3 seconds for another join or an end that holds the meeting",
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorDocument"
+                                },
+                                "example": {
+                                    "jsonapi": {
+                                        "version": "1.1"
+                                    },
+                                    "errors": [
+                                        {
+                                            "status": "503",
+                                            "detail": "Service Unavailable."
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/meetings/{id}/end": {
+            "post": {
+                "operationId": "endMeeting",
+                "summary": "End a meeting",
+                "description": "Only the creator of the meeting ends it, and no request body is taken. Meet closes the meeting's room in LiveKit, which disconnects whoever is in it, and marks the meeting `ended` at that moment, for good. A meeting nobody joined has no room and ends without LiveKit. A meeting also ends without this call: when its limit of minutes is up, within ten seconds, and when LiveKit reports that its room has finished, which it does once everyone has left.",
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "The meeting is ended and its room is closed"
+                    },
+                    "401": {
+                        "description": "No `access_token` cookie, or a token that is expired, forged, not signed with RS256 or names no user",
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorDocument"
+                                },
+                                "example": {
+                                    "jsonapi": {
+                                        "version": "1.1"
+                                    },
+                                    "errors": [
+                                        {
+                                            "status": "401",
+                                            "detail": "Unauthorized."
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "A member of the meeting's workspace who did not start the meeting, also when it has ended",
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorDocument"
+                                },
+                                "example": {
+                                    "jsonapi": {
+                                        "version": "1.1"
+                                    },
+                                    "errors": [
+                                        {
+                                            "status": "403",
+                                            "detail": "Forbidden."
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "The meeting does not exist, the id is not a UUID, or the user is not a member of the meeting's workspace or has lost `view` in it since, the creator included; none is told apart from the others, also when the meeting has ended",
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorDocument"
+                                },
+                                "example": {
+                                    "jsonapi": {
+                                        "version": "1.1"
+                                    },
+                                    "errors": [
+                                        {
+                                            "status": "404",
+                                            "detail": "Not Found."
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "The meeting has ended already, by its creator, its time limit or LiveKit; an ended meeting is not ended again and keeps the moment of its first end",
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorDocument"
+                                },
+                                "example": {
+                                    "jsonapi": {
+                                        "version": "1.1"
+                                    },
+                                    "errors": [
+                                        {
+                                            "status": "409",
+                                            "detail": "The meeting has ended."
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "The monolith is down, does not answer within 2 seconds or answers something unexpected, or LiveKit does not close the room within 2 seconds. The meeting stays open and the creator may ask again. Also an end that has waited 3 seconds for a join that is opening the room",
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorDocument"
+                                },
+                                "example": {
+                                    "jsonapi": {
+                                        "version": "1.1"
+                                    },
+                                    "errors": [
+                                        {
+                                            "status": "503",
+                                            "detail": "Service Unavailable."
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/internal/v1/livekit/webhook": {
+            "post": {
+                "operationId": "receiveLiveKitWebhook",
+                "summary": "Receive a webhook of LiveKit",
+                "description": "Called by LiveKit, not by a browser: the path is outside `/api`, which is all nginx routes to Meet from outside. No cookie is read. LiveKit signs each webhook with the API key Meet holds for it: the `Authorization` header carries a token signed with the API secret that holds the SHA-256 of the body, and Meet verifies both before it reads the body. Of all that LiveKit sends, Meet acts on `room_finished`: the meeting whose id is the room's name is marked `ended`. Every other event, a room no meeting has, and a meeting that has ended already change nothing and are answered `200`, so that LiveKit does not send them again.",
+                "security": [
+                    {
+                        "liveKitSignature": []
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/webhook+json": {
+                            "schema": {
+                                "type": "object",
+                                "description": "LiveKit's `WebhookEvent`. Meet reads `event` and `room.name` and ignores the rest.",
+                                "properties": {
+                                    "event": {
+                                        "type": "string",
+                                        "example": "room_finished"
+                                    },
+                                    "room": {
+                                        "type": "object",
+                                        "properties": {
+                                            "name": {
+                                                "type": "string",
+                                                "description": "The meeting's id"
+                                            }
+                                        }
+                                    }
+                                }
+                            },
+                            "example": {
+                                "event": "room_finished",
+                                "room": {
+                                    "sid": "RM_x7Kq2LmP9aBc",
+                                    "name": "019a7c2e-9d41-7b0c-8a53-0f6e4d2c1b7a"
+                                },
+                                "id": "EV_p3Nf8QzT1uVw",
+                                "createdAt": "1794722697"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "The webhook is signed by LiveKit. The meeting of a finished room is ended; anything else is ignored. No body"
+                    },
+                    "400": {
+                        "description": "Signed by LiveKit, and not a webhook Meet can read: LiveKit writes its webhooks in a way this Meet does not know",
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorDocument"
+                                },
+                                "example": {
+                                    "jsonapi": {
+                                        "version": "1.1"
+                                    },
+                                    "errors": [
+                                        {
+                                            "status": "400",
+                                            "detail": "Bad Request."
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "No `Authorization` header, or a token that is not signed with LiveKit's API secret, is not issued by Meet's API key, is expired or was signed for another body",
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorDocument"
+                                },
+                                "example": {
+                                    "jsonapi": {
+                                        "version": "1.1"
+                                    },
+                                    "errors": [
+                                        {
+                                            "status": "401",
+                                            "detail": "Unauthorized."
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "413": {
+                        "description": "A body over 256 KiB",
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorDocument"
+                                },
+                                "example": {
+                                    "jsonapi": {
+                                        "version": "1.1"
+                                    },
+                                    "errors": [
+                                        {
+                                            "status": "413",
+                                            "detail": "Content Too Large."
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "The webhook has waited 3 seconds for a join or an end that holds the meeting; LiveKit sends it again",
                         "content": {
                             "application/vnd.api+json": {
                                 "schema": {
@@ -529,6 +795,12 @@
                 "in": "cookie",
                 "name": "access_token",
                 "description": "The monolith's access token: a JWT signed with RS256 that names the user by id in `sub`. Issued by the monolith's login and refresh; Meet only verifies it."
+            },
+            "liveKitSignature": {
+                "type": "apiKey",
+                "in": "header",
+                "name": "Authorization",
+                "description": "LiveKit's signature of a webhook: a JWT signed with HS256 and the API secret, issued by the API key, whose `sha256` claim is the SHA-256 of the body in base64. Not a bearer token: the header holds the token alone."
             }
         },
         "schemas": {
@@ -597,7 +869,8 @@
                         "required": [
                             "status",
                             "limits",
-                            "created_at"
+                            "created_at",
+                            "ended_at"
                         ],
                         "properties": {
                             "status": {
@@ -622,6 +895,18 @@
                             "created_at": {
                                 "type": "string",
                                 "format": "date-time"
+                            },
+                            "ended_at": {
+                                "oneOf": [
+                                    {
+                                        "type": "string",
+                                        "format": "date-time"
+                                    },
+                                    {
+                                        "type": "null"
+                                    }
+                                ],
+                                "description": "When the meeting ended: its creator ended it, its minutes ran out, or LiveKit reported its room finished. `null` while the meeting is open"
                             }
                         }
                     },

@@ -13,7 +13,8 @@ are not redefined here.
 
 **Meeting**:
 A video call inside one workspace, started by a member and joined by its members. It is
-`open` until it ends, then `ended`.
+`open` until it ends, then `ended`: by its creator, when its minutes are up, or when
+LiveKit reports that its room has finished.
 _Avoid_: call (in code), conference, session, room
 
 **Creator**:
@@ -39,6 +40,16 @@ _Avoid_: credentials, connection, ticket
 What the workspace's plan allows a meeting: how many participants and how many minutes.
 Fixed when the meeting starts.
 _Avoid_: quota, restrictions
+
+**Out of time**:
+An open meeting whose limit of minutes has passed since it started. Meet ends it and
+closes its room. A meeting without limits is never out of time.
+_Avoid_: expired, timed out, overdue
+
+**Webhook**:
+What LiveKit tells Meet about a room, signed with the API key Meet holds. Meet acts on one
+kind, `room_finished`.
+_Avoid_: callback, event, notification
 
 ## Services
 

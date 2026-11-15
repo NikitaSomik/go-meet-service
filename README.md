@@ -42,21 +42,30 @@ flowchart LR
   ([0034](https://github.com/NikitaSomik/symfony-todo-app/blob/main/docs/adr/0034-meetings-run-in-a-separate-go-service.md)).
 - It verifies the access token itself, with the monolith's public key
   ([0035](https://github.com/NikitaSomik/symfony-todo-app/blob/main/docs/adr/0035-access-tokens-signed-with-rs256.md)).
-- It owns no users, workspaces or plans: when a meeting starts and when someone joins, it
-  asks the monolith what the member may do and what the plan allows, and refuses when the
-  monolith does not answer
+- It owns no users, workspaces or plans: when a meeting starts, is read, joined or ended
+  by its creator, it asks the monolith what the member may do and what the plan allows,
+  and refuses when the monolith does not answer
   ([0036](https://github.com/NikitaSomik/symfony-todo-app/blob/main/docs/adr/0036-meet-asks-the-monolith-for-permissions-and-limits.md)).
 
 ## What is here now
 
-A member starts a meeting, and members read it and join it. Ending a meeting comes next.
+A member starts a meeting, members read it and join it, and it ends: when its creator ends
+it, when its minutes are up, or when everyone has left.
 
 | Endpoint | What it does |
 |---|---|
 | `POST /api/v1/meetings` | Starts a meeting in the workspace of `{"workspace_id": "…"}` for a member who holds `host_meetings`, with the plan's limits fixed at that moment: `201` |
 | `GET /api/v1/meetings/{id}` | Gives the meeting to a member of its workspace: `200` |
 | `POST /api/v1/meetings/{id}/join` | Lets a member of the meeting's workspace into its room: `200` with LiveKit's address and a LiveKit token of that user for that room, good for ten minutes. The first join opens the room, bounded by the meeting's limit of participants |
+| `POST /api/v1/meetings/{id}/end` | Ends the meeting for its creator: `204`, its room closed in LiveKit, which disconnects whoever is in it, and the meeting `ended` for good |
+| `POST /internal/v1/livekit/webhook` | Takes LiveKit's webhooks, by their signature and without a cookie: a signed `room_finished` ends the meeting of that room, anything else signed changes nothing, all `200`; one that is signed and cannot be read is `400`. Outside `/api`, so not reachable through nginx |
 | `GET /health` | `200` when the database answers, `503` when it does not |
+
+A meeting with a limit of minutes is ended by Meet when they are up, counted from its
+start, and its room is closed. Meet looks for such meetings every ten seconds and once
+when it starts, so a meeting ends at most ten seconds late, and one that ran out while Meet
+was down ends at the start. A meeting without limits ends only by its creator or when
+LiveKit closes its room, which it does once everyone has left.
 
 The meeting endpoints are described in [docs/openapi.json](docs/openapi.json), written by
 hand: the standard library's router generates none. They refuse the way the monolith does,
@@ -64,13 +73,13 @@ with a JSON:API error document:
 
 | Status | When |
 |---|---|
-| `401` | No `access_token` cookie, or a token that is expired, forged or not signed with RS256 |
-| `403` | A member without `host_meetings` starts a meeting |
+| `401` | No `access_token` cookie, or a token that is expired, forged or not signed with RS256. For a webhook: one that LiveKit's key did not sign |
+| `403` | A member without `host_meetings` starts a meeting, or a member ends a meeting someone else started |
 | `404` | The workspace or the meeting does not exist, or the user is not a member of it; the two are not told apart |
 | `405` | A path of the API asked with a method it does not take; `Allow` names the one it takes |
-| `409` | A member joins a meeting that has ended |
+| `409` | A member joins a meeting that has ended, or its creator ends it again |
 | `422` | `workspace_id` is missing, empty or not a UUID |
-| `503` | The monolith is down, slow (2 seconds) or answers something unexpected: Meet never guesses a permission. Or LiveKit does not open the room of a first join within 2 seconds, or a join has waited 3 seconds for another one that is opening the room |
+| `503` | The monolith is down, slow (2 seconds) or answers something unexpected: Meet never guesses a permission. Or LiveKit does not open the room of a first join, or close the room of an end, within 2 seconds: the meeting stays as it was and the request may be sent again. Or a join or an end has waited 3 seconds for another one that holds the meeting |
 
 Meet is configured by environment variables only. Each is required, and a missing one
 stops Meet at start with a message that names it:
@@ -84,7 +93,7 @@ stops Meet at start with a message that names it:
 | `MONOLITH_SERVICE_TOKEN` | What Meet presents there; the monolith holds the same value as `MEET_SERVICE_TOKEN` |
 | `LIVEKIT_URL` | Where Meet reaches LiveKit's API, such as `http://livekit:7880` |
 | `LIVEKIT_PUBLIC_URL` | Where a browser reaches LiveKit, which a member who joins is told, such as `wss://livekit.example.com` |
-| `LIVEKIT_API_KEY` | The key Meet signs LiveKit tokens and its calls to LiveKit with |
+| `LIVEKIT_API_KEY` | The key Meet signs LiveKit tokens and its calls to LiveKit with, and LiveKit its webhooks |
 | `LIVEKIT_API_SECRET` | The secret of that key |
 
 `meet migrate` brings the database to the newest migration and needs only `DATABASE_URL`.
@@ -106,6 +115,11 @@ make up
 curl -i http://127.0.0.1:8081/health
 ```
 
+LiveKit is told two things in `compose.yaml`, and needs both wherever it runs: to send its
+webhooks to Meet's `/internal/v1/livekit/webhook`, signed with the key Meet holds, and not
+to create rooms by itself (`room.auto_create: false`), so that a LiveKit token still good
+does not bring back the room of a meeting that has ended.
+
 `make up` applies the migrations before Meet starts. Without `.env.local` the database and
 LiveKit still run, which is all the tests need, and Meet keeps restarting with a log line
 that names the missing variables. Running the monolith and Meet as one stack, behind one
@@ -120,7 +134,8 @@ nginx, is the monolith's side of the work.
 ## Work on it
 
 Go runs on the host, at the version `go.mod` names; the tests need the database of
-`make up` and migrate it themselves.
+`make up` and migrate it themselves. Their meetings start a century from now: the Meet of
+`make up` shares that database and ends, by its own clock, whatever has run out of time.
 
 ```sh
 make test      # the tests, with the race detector
