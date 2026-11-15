@@ -147,6 +147,7 @@ func TestTheMeetingEndpointsAnswer401WithoutAGoodAccessToken(t *testing.T) {
 	endpoints := map[string]call{
 		"starting": {method: http.MethodPost, path: "/api/v1/meetings", contentType: "application/json", body: `{"workspace_id": "` + workspaceID + `"}`},
 		"reading":  {method: http.MethodGet, path: "/api/v1/meetings/" + uuid.NewV7().String()},
+		"joining":  {method: http.MethodPost, path: "/api/v1/meetings/" + uuid.NewV7().String() + "/join"},
 		// Who the caller is comes before what they sent.
 		"starting with a body that is not JSON": {method: http.MethodPost, path: "/api/v1/meetings", contentType: "text/plain", body: `workspace`},
 	}
@@ -537,6 +538,7 @@ func TestAMethodAPathDoesNotTakeAnswers405AndNamesTheOneItTakes(t *testing.T) {
 	}{
 		"listing meetings":   {call{method: http.MethodGet, path: "/api/v1/meetings"}, "POST"},
 		"deleting a meeting": {call{method: http.MethodDelete, path: "/api/v1/meetings/" + uuid.NewV7().String()}, "GET"},
+		"reading a join":     {call{method: http.MethodGet, path: "/api/v1/meetings/" + uuid.NewV7().String() + "/join"}, "POST"},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {

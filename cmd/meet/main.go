@@ -18,6 +18,7 @@ import (
 	"github.com/nikitasomik/go-meet-service/internal/accesstoken"
 	"github.com/nikitasomik/go-meet-service/internal/config"
 	"github.com/nikitasomik/go-meet-service/internal/httpapi"
+	"github.com/nikitasomik/go-meet-service/internal/livekit"
 	"github.com/nikitasomik/go-meet-service/internal/meeting"
 	"github.com/nikitasomik/go-meet-service/internal/monolith"
 	"github.com/nikitasomik/go-meet-service/internal/postgres"
@@ -27,9 +28,13 @@ const (
 	readHeaderWithin = 5 * time.Second
 	shutDownWithin   = 10 * time.Second
 
-	// Every start and read of a meeting waits on the monolith; past this, Meet answers 503
+	// Every start, read and join of a meeting waits on the monolith; past this, Meet answers 503
 	// instead of holding the request.
 	monolithAnswersWithin = 2 * time.Second
+
+	// The first join of a meeting waits on LiveKit while it holds the meeting; past this,
+	// Meet answers 503 and lets the next join try.
+	liveKitAnswersWithin = 2 * time.Second
 
 	migrateCommand = "migrate"
 )
@@ -87,6 +92,12 @@ func serve(ctx context.Context, lookupEnv func(string) (string, bool), logger *s
 
 	access := monolith.NewAccess(cfg.MonolithURL, cfg.MonolithServiceToken, monolithAnswersWithin)
 	meetings := postgres.NewMeetings(db)
+	rooms := livekit.NewRooms(livekit.Server{
+		URL:       cfg.LiveKitURL,
+		PublicURL: cfg.LiveKitPublicURL,
+		APIKey:    cfg.LiveKitAPIKey,
+		APISecret: cfg.LiveKitAPISecret,
+	}, liveKitAnswersWithin)
 	server := &http.Server{
 		Addr: cfg.ListenAddr,
 		Handler: httpapi.NewRouter(
@@ -94,6 +105,7 @@ func serve(ctx context.Context, lookupEnv func(string) (string, bool), logger *s
 			accesstoken.NewVerifier(cfg.AccessTokenPublicKey, time.Now),
 			meeting.NewStarter(access, meetings, time.Now),
 			meeting.NewReader(access, meetings),
+			meeting.NewJoiner(access, meetings, rooms),
 			logger,
 		),
 		ReadHeaderTimeout: readHeaderWithin,

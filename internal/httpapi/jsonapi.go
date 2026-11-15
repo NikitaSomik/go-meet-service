@@ -75,7 +75,9 @@ func refusalOf(err error) (status int, refusal errorObject) {
 		return http.StatusNotFound, errorObject{Detail: "Not Found."}
 	case errors.Is(err, errMethodNotAllowed):
 		return http.StatusMethodNotAllowed, errorObject{Detail: "Method Not Allowed."}
-	case errors.Is(err, meeting.ErrAccessUnknown):
+	case errors.Is(err, meeting.ErrEnded):
+		return http.StatusConflict, errorObject{Detail: "The meeting has ended."}
+	case errors.Is(err, meeting.ErrAccessUnknown), errors.Is(err, meeting.ErrRoomNotOpened):
 		return http.StatusServiceUnavailable, errorObject{Detail: "Service Unavailable."}
 	case errors.Is(err, errBodyNotSentAsJSON):
 		return http.StatusUnsupportedMediaType, errorObject{
@@ -100,10 +102,12 @@ func refuse(w http.ResponseWriter, r *http.Request, logger *slog.Logger, err err
 	status, refusal := refusalOf(err)
 	refusal.Status = strconv.Itoa(status)
 
-	switch status {
-	case http.StatusServiceUnavailable:
+	switch {
+	case errors.Is(err, meeting.ErrAccessUnknown):
 		logMonolithNotSaying(r, logger, err)
-	case http.StatusInternalServerError:
+	case errors.Is(err, meeting.ErrRoomNotOpened):
+		logger.WarnContext(r.Context(), "refused: LiveKit did not open the room of a meeting", "error", err)
+	case status == http.StatusInternalServerError:
 		logger.ErrorContext(r.Context(), "refused: an error Meet has no answer for", "error", err)
 	}
 	writeDocument(w, r, logger, status, errorDocument{JSONAPI: jsonAPIObject{Version: "1.1"}, Errors: []errorObject{refusal}})

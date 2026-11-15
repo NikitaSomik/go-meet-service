@@ -31,6 +31,10 @@ func complete(t *testing.T, changed map[string]string) map[string]string {
 		"ACCESS_TOKEN_PUBLIC_KEY": publicKeyPEM(t, &newRSAKey(t).PublicKey),
 		"MONOLITH_URL":            "http://nginx",
 		"MONOLITH_SERVICE_TOKEN":  "meet-service-token-for-tests",
+		"LIVEKIT_URL":             "http://livekit:7880",
+		"LIVEKIT_PUBLIC_URL":      "wss://livekit.example.com",
+		"LIVEKIT_API_KEY":         "meet-api-key-for-tests",
+		"LIVEKIT_API_SECRET":      "meet-api-secret-for-tests",
 	}
 	maps.Copy(env, changed)
 	return env
@@ -81,6 +85,15 @@ func TestFromEnvReadsEveryVariable(t *testing.T) {
 	if cfg.MonolithServiceToken != "meet-service-token-for-tests" {
 		t.Errorf("got MonolithServiceToken %q", cfg.MonolithServiceToken)
 	}
+	if got := cfg.LiveKitURL.String(); got != "http://livekit:7880" {
+		t.Errorf("got LiveKitURL %q, want http://livekit:7880", got)
+	}
+	if got := cfg.LiveKitPublicURL.String(); got != "wss://livekit.example.com" {
+		t.Errorf("got LiveKitPublicURL %q, want wss://livekit.example.com", got)
+	}
+	if cfg.LiveKitAPIKey != "meet-api-key-for-tests" || cfg.LiveKitAPISecret != "meet-api-secret-for-tests" {
+		t.Errorf("got LiveKit's key %q and a secret that is not the one in the environment, or neither", cfg.LiveKitAPIKey)
+	}
 }
 
 func TestFromEnvRefusesAValueThatIsNotWhatItsVariableHolds(t *testing.T) {
@@ -101,6 +114,12 @@ func TestFromEnvRefusesAValueThatIsNotWhatItsVariableHolds(t *testing.T) {
 		"a monolith URL without a host":        {"MONOLITH_URL", "http://"},
 		"a monolith URL of another scheme":     {"MONOLITH_URL", "ftp://nginx"},
 		"a monolith URL with a query":          {"MONOLITH_URL", "http://nginx?token=meet-service-token-for-tests"},
+		"a LiveKit URL without a scheme":       {"LIVEKIT_URL", "livekit:7880"},
+		"a LiveKit URL for a browser":          {"LIVEKIT_URL", "ws://livekit:7880"},
+		"a LiveKit URL with credentials":       {"LIVEKIT_URL", "http://meet-api-key-for-tests:meet-api-secret-for-tests@livekit:7880"},
+		"a public LiveKit URL without a host":  {"LIVEKIT_PUBLIC_URL", "wss://"},
+		"a public LiveKit URL not a websocket": {"LIVEKIT_PUBLIC_URL", "https://livekit.example.com"},
+		"a public LiveKit URL with a query":    {"LIVEKIT_PUBLIC_URL", "wss://livekit.example.com?access_token=meet-api-secret-for-tests"},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -111,7 +130,8 @@ func TestFromEnvRefusesAValueThatIsNotWhatItsVariableHolds(t *testing.T) {
 			if !strings.Contains(err.Error(), tc.variable) {
 				t.Errorf("got %q, want it to name %s", err, tc.variable)
 			}
-			if strings.Contains(err.Error(), "PRIVATE KEY") || strings.Contains(err.Error(), "meet-service-token-for-tests") {
+			if strings.Contains(err.Error(), "PRIVATE KEY") || strings.Contains(err.Error(), "meet-service-token-for-tests") ||
+				strings.Contains(err.Error(), "meet-api-secret-for-tests") {
 				t.Errorf("got %q, which shows a secret", err)
 			}
 		})
@@ -153,6 +173,13 @@ func TestFromEnvRefusesAMissingVariableByName(t *testing.T) {
 		"each of the monolith's": {
 			env:  map[string]string{"LISTEN_ADDR": ":8080", "DATABASE_URL": "postgres://meet@db/meet"},
 			want: "missing required environment variables: ACCESS_TOKEN_PUBLIC_KEY, MONOLITH_URL, MONOLITH_SERVICE_TOKEN",
+		},
+		"each of LiveKit's": {
+			env: map[string]string{
+				"LISTEN_ADDR": ":8080", "DATABASE_URL": "postgres://meet@db/meet", "ACCESS_TOKEN_PUBLIC_KEY": "a key",
+				"MONOLITH_URL": "http://nginx", "MONOLITH_SERVICE_TOKEN": "meet-service-token-for-tests",
+			},
+			want: "missing required environment variables: LIVEKIT_URL, LIVEKIT_PUBLIC_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET",
 		},
 	}
 

@@ -51,6 +51,14 @@ func TestRunStopsAtStartWhenTheDatabaseURLIsNotOne(t *testing.T) {
 			return "http://nginx", true
 		case "MONOLITH_SERVICE_TOKEN":
 			return "meet-service-token-for-tests", true
+		case "LIVEKIT_URL":
+			return "http://livekit:7880", true
+		case "LIVEKIT_PUBLIC_URL":
+			return "ws://127.0.0.1:7880", true
+		case "LIVEKIT_API_KEY":
+			return "meet-api-key-for-tests", true
+		case "LIVEKIT_API_SECRET":
+			return "meet-api-secret-for-tests", true
 		}
 		return "", false
 	}

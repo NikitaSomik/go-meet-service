@@ -8,6 +8,10 @@ services:
     environment:
       LISTEN_ADDR: ":8080"
       DATABASE_URL: postgres://meet:secret@db:5432/meet?sslmode=disable
+      LIVEKIT_URL: http://livekit:7880
+      LIVEKIT_PUBLIC_URL: ws://127.0.0.1:${LIVEKIT_HOST_PORT:-7880}
+      LIVEKIT_API_KEY: devkey
+      LIVEKIT_API_SECRET: secret
     ports:
       - "127.0.0.1:${MEET_HOST_PORT:-8081}:8080"
     depends_on:

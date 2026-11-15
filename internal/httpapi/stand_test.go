@@ -1,6 +1,7 @@
 package httpapi_test
 
 import (
+	"context"
 	"crypto"
 	"crypto/rand"
 	"crypto/rsa"
@@ -14,6 +15,7 @@ import (
 	"net/url"
 	"os"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -38,11 +40,14 @@ const (
 )
 
 // stand is Meet as it runs: the real router, PostgreSQL and client of the monolith, with
-// the monolith played by a fake HTTP server and access tokens signed by the test's key.
+// the monolith played by a fake HTTP server, LiveKit by a fake behind Meet's port, and
+// access tokens signed by the test's key.
 type stand struct {
 	url        string
 	client     *http.Client
 	monolith   *fakeMonolith
+	liveKit    *fakeLiveKit
+	database   *pgxpool.Pool
 	signingKey *rsa.PrivateKey
 	now        time.Time
 }
@@ -79,17 +84,22 @@ func newStandWithMonolithAnsweringWithin(t *testing.T, answersWithin time.Durati
 	}
 	access := monolith.NewAccess(monolithURL, serviceToken, answersWithin)
 	meetings := postgres.NewMeetings(pool)
+	liveKit := &fakeLiveKit{}
 
 	server := httptest.NewServer(httpapi.NewRouter(
 		pool,
 		accesstoken.NewVerifier(&signingKey.PublicKey, clock),
 		meeting.NewStarter(access, meetings, clock),
 		meeting.NewReader(access, meetings),
+		meeting.NewJoiner(access, meetings, liveKit),
 		slog.New(slog.DiscardHandler),
 	))
 	t.Cleanup(server.Close)
 
-	return &stand{url: server.URL, client: server.Client(), monolith: fake, signingKey: signingKey, now: now}
+	return &stand{
+		url: server.URL, client: server.Client(), monolith: fake, liveKit: liveKit, database: pool,
+		signingKey: signingKey, now: now,
+	}
 }
 
 func newSigningKey(t *testing.T) *rsa.PrivateKey {
@@ -203,6 +213,21 @@ func (s *stand) readMeeting(t *testing.T, accessToken, id string) answer {
 	return s.do(t, call{method: http.MethodGet, path: "/api/v1/meetings/" + id, accessToken: accessToken})
 }
 
+func (s *stand) joinMeeting(t *testing.T, accessToken, id string) answer {
+	t.Helper()
+	return s.do(t, call{method: http.MethodPost, path: "/api/v1/meetings/" + id + "/join", accessToken: accessToken})
+}
+
+// end marks the meeting ended in the database, as ending it will.
+func (s *stand) end(t *testing.T, id string) {
+	t.Helper()
+
+	ended, err := s.database.Exec(t.Context(), `UPDATE meetings SET status = 'ended', ended_at = now() WHERE id = $1`, id)
+	if err != nil || ended.RowsAffected() != 1 {
+		t.Fatalf("end the meeting %s: %d rows, %v", id, ended.RowsAffected(), err)
+	}
+}
+
 // idOfMeetingStartedByOwner starts a meeting as the owner, who must hold host_meetings in
 // the workspace, and returns its id.
 func (s *stand) idOfMeetingStartedByOwner(t *testing.T, workspaceID string) string {
@@ -310,4 +335,53 @@ func (f *fakeMonolith) timesAsked() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.asked
+}
+
+const liveKitsAddress = "wss://livekit.example.com"
+
+// fakeLiveKit stands behind Meet's port for LiveKit: it opens rooms and remembers them,
+// and while down it opens none.
+type fakeLiveKit struct {
+	mu     sync.Mutex
+	opened []meeting.Meeting
+	down   bool
+	// whileOpening, when set, runs in the middle of opening a room.
+	whileOpening func()
+}
+
+func (f *fakeLiveKit) Open(_ context.Context, of meeting.Meeting) error {
+	f.mu.Lock()
+	down, whileOpening := f.down, f.whileOpening
+	f.mu.Unlock()
+	if down {
+		return meeting.ErrRoomNotOpened
+	}
+	if whileOpening != nil {
+		whileOpening()
+	}
+
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.opened = append(f.opened, of)
+	return nil
+}
+
+func (f *fakeLiveKit) EntryFor(joined meeting.Meeting, userID meeting.UserID) (meeting.RoomEntry, error) {
+	return meeting.RoomEntry{MeetingID: joined.ID, URL: liveKitsAddress, Token: liveKitTokenOf(userID, joined.ID.String())}, nil
+}
+
+func liveKitTokenOf(userID meeting.UserID, meetingID string) string {
+	return "the-livekit-token-of-user-" + strconv.FormatInt(int64(userID), 10) + "-for-" + meetingID
+}
+
+func (f *fakeLiveKit) isDown(down bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.down = down
+}
+
+func (f *fakeLiveKit) roomsOpened() []meeting.Meeting {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.opened)
 }
