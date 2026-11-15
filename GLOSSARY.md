@@ -30,6 +30,11 @@ LiveKit's side of a meeting: where its media flows. One per meeting, named by th
 meeting's id, created on the first join.
 _Avoid_: channel; room for the meeting itself
 
+**Room entry**:
+What a browser needs to enter a room: LiveKit's address and the LiveKit token of one user.
+What a join answers.
+_Avoid_: credentials, connection, ticket
+
 **Limits**:
 What the workspace's plan allows a meeting: how many participants and how many minutes.
 Fixed when the meeting starts.

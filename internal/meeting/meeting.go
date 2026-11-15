@@ -4,6 +4,7 @@ package meeting
 
 import (
 	"errors"
+	"fmt"
 	"time"
 	"uuid"
 )
@@ -20,6 +21,23 @@ var (
 	// or refused. Nobody joins a meeting whose room Meet does not know to exist.
 	ErrRoomNotOpened = errors.New("LiveKit did not open the room of the meeting")
 )
+
+// RoomNotOpenedError is an ErrRoomNotOpened with the meeting and how long LiveKit was
+// waited for, for whoever logs the refusal. Cause is LiveKit's error as text: its types
+// stay in the adapter.
+type RoomNotOpenedError struct {
+	MeetingID uuid.UUID
+	Waited    time.Duration
+	Cause     string
+}
+
+func (e *RoomNotOpenedError) Error() string {
+	return fmt.Sprintf("open the LiveKit room of meeting %s, for %s: %s: %s", e.MeetingID, e.Waited, ErrRoomNotOpened, e.Cause)
+}
+
+func (e *RoomNotOpenedError) Unwrap() error {
+	return ErrRoomNotOpened
+}
 
 type Status string
 

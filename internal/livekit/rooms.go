@@ -62,8 +62,13 @@ func (r *Rooms) Open(ctx context.Context, of meeting.Meeting) error {
 
 	ctx, cancel := context.WithTimeout(ctx, r.answersWithin)
 	defer cancel()
+	asked := time.Now()
 	if _, err := r.client.CreateRoom(ctx, room); err != nil {
-		return fmt.Errorf("create the LiveKit room of meeting %s, within %s: %w: %w", of.ID, r.answersWithin, meeting.ErrRoomNotOpened, err)
+		return &meeting.RoomNotOpenedError{
+			MeetingID: of.ID,
+			Waited:    time.Since(asked).Round(time.Millisecond),
+			Cause:     err.Error(),
+		}
 	}
 	return nil
 }

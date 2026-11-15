@@ -92,6 +92,7 @@ func serve(ctx context.Context, lookupEnv func(string) (string, bool), logger *s
 
 	access := monolith.NewAccess(cfg.MonolithURL, cfg.MonolithServiceToken, monolithAnswersWithin)
 	meetings := postgres.NewMeetings(db)
+	reader := meeting.NewReader(access, meetings)
 	rooms := livekit.NewRooms(livekit.Server{
 		URL:       cfg.LiveKitURL,
 		PublicURL: cfg.LiveKitPublicURL,
@@ -104,8 +105,8 @@ func serve(ctx context.Context, lookupEnv func(string) (string, bool), logger *s
 			db,
 			accesstoken.NewVerifier(cfg.AccessTokenPublicKey, time.Now),
 			meeting.NewStarter(access, meetings, time.Now),
-			meeting.NewReader(access, meetings),
-			meeting.NewJoiner(access, meetings, rooms),
+			reader,
+			meeting.NewJoiner(reader, meetings, rooms, logger),
 			logger,
 		),
 		ReadHeaderTimeout: readHeaderWithin,

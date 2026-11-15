@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 	"uuid"
 
 	"github.com/jackc/pgx/v5"
@@ -11,6 +12,8 @@ import (
 
 	"github.com/nikitasomik/go-meet-service/internal/meeting"
 )
+
+const rollsBackWithin = 5 * time.Second
 
 type Meetings struct {
 	db *pgxpool.Pool
@@ -49,34 +52,40 @@ func (m *Meetings) Find(ctx context.Context, id uuid.UUID) (meeting.Meeting, err
 	return found, nil
 }
 
-// Update holds the meeting's row until what the change left is stored, so a second Update
-// of the same meeting waits here and then reads what the first one kept.
-func (m *Meetings) Update(
+// HoldForRoom locks the meeting's row until the room is stored, so a second call for the
+// same meeting waits here and then reads what the first one kept.
+func (m *Meetings) HoldForRoom(
 	ctx context.Context,
 	id uuid.UUID,
-	change func(ctx context.Context, held *meeting.Meeting) error,
+	open func(ctx context.Context, held meeting.Meeting) error,
 ) (meeting.Meeting, error) {
 	tx, err := m.db.Begin(ctx)
 	if err != nil {
-		return meeting.Meeting{}, fmt.Errorf("update meeting %s: %w", id, err)
+		return meeting.Meeting{}, fmt.Errorf("hold meeting %s: %w", id, err)
 	}
-	// After a commit this does nothing; before one it lets the row go.
-	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+	// After a commit this does nothing; before one it lets the row go, also when the
+	// request has gone.
+	defer func() {
+		letGo, cancel := context.WithTimeout(context.WithoutCancel(ctx), rollsBackWithin)
+		defer cancel()
+		_ = tx.Rollback(letGo)
+	}()
 
 	row := tx.QueryRow(ctx, `SELECT `+meetingColumns+` FROM meetings WHERE id = $1 FOR UPDATE`, [16]byte(id))
 	held, err := meetingIn(row)
 	if err != nil {
 		return meeting.Meeting{}, fmt.Errorf("hold meeting %s: %w", id, err)
 	}
-	if err := change(ctx, &held); err != nil {
+	if err := open(ctx, held); err != nil {
 		return meeting.Meeting{}, err
 	}
-	if _, err := tx.Exec(ctx, `UPDATE meetings SET has_room = $2 WHERE id = $1`, [16]byte(id), held.HasRoom); err != nil {
-		return meeting.Meeting{}, fmt.Errorf("update meeting %s: %w", id, err)
+	if _, err := tx.Exec(ctx, `UPDATE meetings SET has_room = true WHERE id = $1`, [16]byte(id)); err != nil {
+		return meeting.Meeting{}, fmt.Errorf("keep the room of meeting %s: %w", id, err)
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return meeting.Meeting{}, fmt.Errorf("update meeting %s: %w", id, err)
+		return meeting.Meeting{}, fmt.Errorf("keep the room of meeting %s: %w", id, err)
 	}
+	held.HasRoom = true
 	return held, nil
 }
 

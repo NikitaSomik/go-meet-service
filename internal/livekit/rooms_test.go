@@ -164,10 +164,16 @@ func TestOpenSaysTheRoomWasNotOpenedWhenLiveKitDoesNotOpenIt(t *testing.T) {
 			fake := newFakeLiveKit(t)
 			fake.answersEveryCallWith(failure)
 
-			err := fake.rooms(t, answersWithin).Open(t.Context(), openMeeting(nil))
+			of := openMeeting(nil)
+
+			err := fake.rooms(t, answersWithin).Open(t.Context(), of)
 
 			if !errors.Is(err, meeting.ErrRoomNotOpened) {
 				t.Errorf("got %v, want meeting.ErrRoomNotOpened", err)
+			}
+			var notOpened *meeting.RoomNotOpenedError
+			if !errors.As(err, &notOpened) || notOpened.MeetingID != of.ID || notOpened.Cause == "" {
+				t.Errorf("got %#v, want it to name the meeting and say what LiveKit answered", err)
 			}
 		})
 	}

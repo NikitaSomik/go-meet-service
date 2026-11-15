@@ -36,8 +36,11 @@ func (f *fakeAccess) OfMember(_ context.Context, workspaceID uuid.UUID, userID m
 type fakeMeetings struct {
 	kept   map[uuid.UUID]meeting.Meeting
 	failed bool
-	// updated counts the updates that changed what is kept.
-	updated int
+	// roomsKept counts the meetings that were kept as having a room.
+	roomsKept int
+	// changedMeanwhile, when set, is what another request did to a meeting after this one
+	// read it.
+	changedMeanwhile func(*meeting.Meeting)
 }
 
 func (f *fakeMeetings) Add(_ context.Context, started meeting.Meeting) error {
@@ -62,23 +65,26 @@ func (f *fakeMeetings) Find(_ context.Context, id uuid.UUID) (meeting.Meeting, e
 	return found, nil
 }
 
-// Update is the one of a single goroutine: nothing else holds the meeting meanwhile.
-func (f *fakeMeetings) Update(ctx context.Context, id uuid.UUID, change func(ctx context.Context, held *meeting.Meeting) error) (meeting.Meeting, error) {
+// HoldForRoom is the one of a single goroutine: nothing else holds the meeting meanwhile.
+// What happened to the meeting between its read and its hold is set in changedMeanwhile.
+func (f *fakeMeetings) HoldForRoom(ctx context.Context, id uuid.UUID, open func(ctx context.Context, held meeting.Meeting) error) (meeting.Meeting, error) {
 	held, err := f.Find(ctx, id)
 	if err != nil {
 		return meeting.Meeting{}, err
 	}
-	hadRoom := held.HasRoom
-	if err := change(ctx, &held); err != nil {
+	if f.changedMeanwhile != nil {
+		f.changedMeanwhile(&held)
+		f.kept[id] = held
+	}
+	if err := open(ctx, held); err != nil {
 		return meeting.Meeting{}, err
 	}
-	kept := f.kept[id]
-	kept.HasRoom = held.HasRoom
-	f.kept[id] = kept
-	if held.HasRoom != hadRoom {
-		f.updated++
+	if !held.HasRoom {
+		f.roomsKept++
 	}
-	return kept, nil
+	held.HasRoom = true
+	f.kept[id] = held
+	return held, nil
 }
 
 // fakeRooms opens rooms as LiveKit would and remembers for which meetings; while down, it

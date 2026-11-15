@@ -85,13 +85,14 @@ func newStandWithMonolithAnsweringWithin(t *testing.T, answersWithin time.Durati
 	access := monolith.NewAccess(monolithURL, serviceToken, answersWithin)
 	meetings := postgres.NewMeetings(pool)
 	liveKit := &fakeLiveKit{}
+	reader := meeting.NewReader(access, meetings)
 
 	server := httptest.NewServer(httpapi.NewRouter(
 		pool,
 		accesstoken.NewVerifier(&signingKey.PublicKey, clock),
 		meeting.NewStarter(access, meetings, clock),
-		meeting.NewReader(access, meetings),
-		meeting.NewJoiner(access, meetings, liveKit),
+		reader,
+		meeting.NewJoiner(reader, meetings, liveKit, slog.New(slog.DiscardHandler)),
 		slog.New(slog.DiscardHandler),
 	))
 	t.Cleanup(server.Close)

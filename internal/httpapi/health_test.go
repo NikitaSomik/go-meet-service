@@ -69,12 +69,13 @@ func getHealth(t *testing.T, databaseURL string) int {
 	now := time.Now
 	unreachableMonolith := monolith.NewAccess(&url.URL{Scheme: "http", Host: "monolith.invalid"}, serviceToken, monolithAnswersWithin)
 	meetings := postgres.NewMeetings(pool)
+	reader := meeting.NewReader(unreachableMonolith, meetings)
 	server := httptest.NewServer(httpapi.NewRouter(
 		pool,
 		accesstoken.NewVerifier(&newSigningKey(t).PublicKey, now),
 		meeting.NewStarter(unreachableMonolith, meetings, now),
-		meeting.NewReader(unreachableMonolith, meetings),
-		meeting.NewJoiner(unreachableMonolith, meetings, &fakeLiveKit{}),
+		reader,
+		meeting.NewJoiner(reader, meetings, &fakeLiveKit{}, slog.New(slog.DiscardHandler)),
 		slog.New(slog.DiscardHandler),
 	))
 	t.Cleanup(server.Close)

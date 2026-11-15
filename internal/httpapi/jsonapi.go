@@ -106,7 +106,7 @@ func refuse(w http.ResponseWriter, r *http.Request, logger *slog.Logger, err err
 	case errors.Is(err, meeting.ErrAccessUnknown):
 		logMonolithNotSaying(r, logger, err)
 	case errors.Is(err, meeting.ErrRoomNotOpened):
-		logger.WarnContext(r.Context(), "refused: LiveKit did not open the room of a meeting", "error", err)
+		logLiveKitNotOpening(r, logger, err)
 	case status == http.StatusInternalServerError:
 		logger.ErrorContext(r.Context(), "refused: an error Meet has no answer for", "error", err)
 	}
@@ -126,6 +126,21 @@ func logMonolithNotSaying(r *http.Request, logger *slog.Logger, err error) {
 		"user_id", int64(unknown.UserID),
 		"waited", unknown.Waited.String(),
 		"error", unknown.Cause,
+	)
+}
+
+func logLiveKitNotOpening(r *http.Request, logger *slog.Logger, err error) {
+	const message = "refused: LiveKit did not open the room of a meeting"
+
+	var notOpened *meeting.RoomNotOpenedError
+	if !errors.As(err, &notOpened) {
+		logger.WarnContext(r.Context(), message, "error", err)
+		return
+	}
+	logger.WarnContext(r.Context(), message,
+		"meeting_id", notOpened.MeetingID.String(),
+		"waited", notOpened.Waited.String(),
+		"error", notOpened.Cause,
 	)
 }
 

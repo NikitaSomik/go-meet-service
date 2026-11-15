@@ -139,14 +139,11 @@ func TestTheTableRefusesOneLimitWithoutTheOther(t *testing.T) {
 	}
 }
 
-var errChangeRefused = errors.New("the change was refused")
+var errRoomRefused = errors.New("the room was refused")
 
-func giveRoom(_ context.Context, held *meeting.Meeting) error {
-	held.HasRoom = true
-	return nil
-}
+func roomOpens(context.Context, meeting.Meeting) error { return nil }
 
-func TestUpdateKeepsThatTheMeetingHasARoom(t *testing.T) {
+func TestHoldForRoomKeepsThatTheMeetingHasARoom(t *testing.T) {
 	t.Parallel()
 	meetings := postgres.NewMeetings(migratedDatabase(t))
 	added := openMeeting(&meeting.Limits{Participants: 10, Minutes: 120})
@@ -155,22 +152,22 @@ func TestUpdateKeepsThatTheMeetingHasARoom(t *testing.T) {
 	}
 
 	var held meeting.Meeting
-	updated, err := meetings.Update(t.Context(), added.ID, func(ctx context.Context, m *meeting.Meeting) error {
-		held = *m
-		return giveRoom(ctx, m)
+	kept, err := meetings.HoldForRoom(t.Context(), added.ID, func(_ context.Context, m meeting.Meeting) error {
+		held = m
+		return nil
 	})
 	if err != nil {
-		t.Fatalf("Update: %v", err)
+		t.Fatalf("HoldForRoom: %v", err)
 	}
 
 	want := added
 	want.CreatedAt = held.CreatedAt
 	if !reflect.DeepEqual(held, want) || !held.CreatedAt.Equal(added.CreatedAt) {
-		t.Errorf("the change was given %+v, want the meeting as it was added, %+v", held, added)
+		t.Errorf("the room was opened for %+v, want the meeting as it was added, %+v", held, added)
 	}
 	want.HasRoom = true
-	if !reflect.DeepEqual(updated, want) {
-		t.Errorf("got %+v, want %+v", updated, want)
+	if !reflect.DeepEqual(kept, want) {
+		t.Errorf("got %+v, want %+v", kept, want)
 	}
 	found, err := meetings.Find(t.Context(), added.ID)
 	if err != nil {
@@ -181,7 +178,7 @@ func TestUpdateKeepsThatTheMeetingHasARoom(t *testing.T) {
 	}
 }
 
-func TestUpdateKeepsNothingWhenTheChangeFails(t *testing.T) {
+func TestHoldForRoomKeepsNoRoomThatWasNotOpened(t *testing.T) {
 	t.Parallel()
 	meetings := postgres.NewMeetings(migratedDatabase(t))
 	added := openMeeting(nil)
@@ -189,42 +186,41 @@ func TestUpdateKeepsNothingWhenTheChangeFails(t *testing.T) {
 		t.Fatalf("Add: %v", err)
 	}
 
-	_, err := meetings.Update(t.Context(), added.ID, func(_ context.Context, held *meeting.Meeting) error {
-		held.HasRoom = true
-		return errChangeRefused
+	_, err := meetings.HoldForRoom(t.Context(), added.ID, func(context.Context, meeting.Meeting) error {
+		return errRoomRefused
 	})
 
-	if !errors.Is(err, errChangeRefused) {
-		t.Errorf("got %v, want the change's own error", err)
+	if !errors.Is(err, errRoomRefused) {
+		t.Errorf("got %v, want the error of the room that was not opened", err)
 	}
 	found, findErr := meetings.Find(t.Context(), added.ID)
 	if findErr != nil {
 		t.Fatalf("Find: %v", findErr)
 	}
 	if found.HasRoom {
-		t.Error("found the meeting with a room, want nothing kept of a change that failed")
+		t.Error("found the meeting with a room, want none kept")
 	}
 }
 
-func TestUpdateSaysNotFoundForAnIDNoMeetingHasAndChangesNothing(t *testing.T) {
+func TestHoldForRoomSaysNotFoundForAnIDNoMeetingHasAndOpensNothing(t *testing.T) {
 	t.Parallel()
 	meetings := postgres.NewMeetings(migratedDatabase(t))
 
-	changed := false
-	_, err := meetings.Update(t.Context(), uuid.NewV7(), func(context.Context, *meeting.Meeting) error {
-		changed = true
+	opened := false
+	_, err := meetings.HoldForRoom(t.Context(), uuid.NewV7(), func(context.Context, meeting.Meeting) error {
+		opened = true
 		return nil
 	})
 
 	if !errors.Is(err, meeting.ErrNotFound) {
 		t.Errorf("got %v, want meeting.ErrNotFound", err)
 	}
-	if changed {
-		t.Error("the change ran for a meeting that does not exist")
+	if opened {
+		t.Error("a room was opened for a meeting that does not exist")
 	}
 }
 
-func TestASecondUpdateOfAMeetingWaitsForTheFirstAndSeesWhatItKept(t *testing.T) {
+func TestASecondHoldOfAMeetingWaitsForTheFirstAndSeesItsRoom(t *testing.T) {
 	t.Parallel()
 	db := migratedDatabase(t)
 	meetings := postgres.NewMeetings(db)
@@ -238,42 +234,42 @@ func TestASecondUpdateOfAMeetingWaitsForTheFirstAndSeesWhatItKept(t *testing.T) 
 		secondFoundRoom bool
 		second          sync.WaitGroup
 	)
-	_, err := meetings.Update(t.Context(), added.ID, func(ctx context.Context, held *meeting.Meeting) error {
+	_, err := meetings.HoldForRoom(t.Context(), added.ID, func(ctx context.Context, _ meeting.Meeting) error {
 		second.Go(func() {
-			_, err := meetings.Update(ctx, added.ID, func(_ context.Context, held *meeting.Meeting) error {
+			_, err := meetings.HoldForRoom(ctx, added.ID, func(_ context.Context, held meeting.Meeting) error {
 				secondFoundRoom = held.HasRoom
 				close(secondIsIn)
 				return nil
 			})
 			if err != nil {
-				t.Errorf("the second Update: %v", err)
+				t.Errorf("the second HoldForRoom: %v", err)
 			}
 		})
-		// The first change ends once the second update is either in its own change, which
+		// The first room is opened once the second hold is either in its own open, which
 		// the row lock forbids, or waiting for a lock in the database.
 		for {
 			select {
 			case <-secondIsIn:
-				return giveRoom(ctx, held)
+				return roomOpens(ctx, added)
 			default:
 			}
 			if someoneWaitsToHoldAMeeting(ctx, t, db) {
-				return giveRoom(ctx, held)
+				return roomOpens(ctx, added)
 			}
 		}
 	})
 	if err != nil {
-		t.Fatalf("the first Update: %v", err)
+		t.Fatalf("the first HoldForRoom: %v", err)
 	}
 	second.Wait()
 
 	if !secondFoundRoom {
-		t.Error("the second update found the meeting without a room, want it to wait for the first and see its room")
+		t.Error("the second hold found the meeting without a room, want it to wait for the first and see its room")
 	}
 }
 
-// someoneWaitsToHoldAMeeting says whether an Update waits for a meeting's row. It cannot
-// tell whose: a statement's parameters are not shown.
+// someoneWaitsToHoldAMeeting says whether a HoldForRoom waits for a meeting's row. It
+// cannot tell whose: a statement's parameters are not shown.
 func someoneWaitsToHoldAMeeting(ctx context.Context, t *testing.T, db *pgxpool.Pool) bool {
 	t.Helper()
 
