@@ -12,6 +12,10 @@ type Rooms interface {
 	// a room that is there changes nothing. It fails with ErrRoomNotOpened when LiveKit
 	// does not open it, and with another error for a limit no room can have.
 	Open(ctx context.Context, of Meeting) error
+	// Close closes the room of the meeting, which puts out whoever is in it; closing a room
+	// that is not there changes nothing. It fails with ErrRoomNotClosed when LiveKit does
+	// not close it.
+	Close(ctx context.Context, of Meeting) error
 	// EntryFor issues what lets the user into the room of the meeting. It asks LiveKit
 	// nothing: the token is signed here.
 	EntryFor(joined Meeting, userID UserID) (RoomEntry, error)

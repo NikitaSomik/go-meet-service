@@ -60,7 +60,7 @@ func TestStartingAMeetingAnswers201WithTheMeetingOpenAndItsLimitsFixed(t *testin
 				"data": {
 					"type": "meetings",
 					"id": "`+id+`",
-					"attributes": {"status": "open", "limits": `+c.wantLimits+`, "created_at": "2026-11-14T10:00:00+00:00"},
+					"attributes": {"status": "open", "limits": `+c.wantLimits+`, "created_at": "2126-11-14T10:00:00+00:00", "ended_at": null},
 					"relationships": {
 						"workspace": {"data": {"type": "workspaces", "id": "`+workspaceID+`"}},
 						"creator": {"data": {"type": "users", "id": "7"}}
@@ -148,6 +148,7 @@ func TestTheMeetingEndpointsAnswer401WithoutAGoodAccessToken(t *testing.T) {
 		"starting": {method: http.MethodPost, path: "/api/v1/meetings", contentType: "application/json", body: `{"workspace_id": "` + workspaceID + `"}`},
 		"reading":  {method: http.MethodGet, path: "/api/v1/meetings/" + uuid.NewV7().String()},
 		"joining":  {method: http.MethodPost, path: "/api/v1/meetings/" + uuid.NewV7().String() + "/join"},
+		"ending":   {method: http.MethodPost, path: "/api/v1/meetings/" + uuid.NewV7().String() + "/end"},
 		// Who the caller is comes before what they sent.
 		"starting with a body that is not JSON": {method: http.MethodPost, path: "/api/v1/meetings", contentType: "text/plain", body: `workspace`},
 	}
@@ -158,11 +159,11 @@ func TestTheMeetingEndpointsAnswer401WithoutAGoodAccessToken(t *testing.T) {
 		},
 		"an expired token": func(t *testing.T, s *stand) call {
 			t.Helper()
-			return call{accessToken: signRS256(t, s.signingKey, map[string]any{"sub": "7", "exp": s.now.Add(-time.Second).Unix()})}
+			return call{accessToken: signRS256(t, s.signingKey, map[string]any{"sub": "7", "exp": s.startedAt.Add(-time.Second).Unix()})}
 		},
 		"a token signed with another key": func(t *testing.T, s *stand) call {
 			t.Helper()
-			return call{accessToken: signRS256(t, newSigningKey(t), map[string]any{"sub": "7", "exp": s.now.Add(5 * time.Minute).Unix()})}
+			return call{accessToken: signRS256(t, newSigningKey(t), map[string]any{"sub": "7", "exp": s.startedAt.Add(5 * time.Minute).Unix()})}
 		},
 		"a token that never expires": func(t *testing.T, s *stand) call {
 			t.Helper()
@@ -170,28 +171,28 @@ func TestTheMeetingEndpointsAnswer401WithoutAGoodAccessToken(t *testing.T) {
 		},
 		"a token signed with HS256, the public key as its secret": func(t *testing.T, s *stand) call {
 			t.Helper()
-			return call{accessToken: signHS256WithThePublicKey(t, s, map[string]any{"sub": "7", "exp": s.now.Add(5 * time.Minute).Unix()})}
+			return call{accessToken: signHS256WithThePublicKey(t, s, map[string]any{"sub": "7", "exp": s.startedAt.Add(5 * time.Minute).Unix()})}
 		},
 		"an unsigned token": func(t *testing.T, s *stand) call {
 			t.Helper()
-			claims := encodeSegment(t, map[string]any{"sub": "7", "exp": s.now.Add(5 * time.Minute).Unix()})
+			claims := encodeSegment(t, map[string]any{"sub": "7", "exp": s.startedAt.Add(5 * time.Minute).Unix()})
 			return call{accessToken: encodeSegment(t, map[string]any{"typ": "JWT", "alg": "none"}) + "." + claims + "."}
 		},
 		"a token that names no user": func(t *testing.T, s *stand) call {
 			t.Helper()
-			return call{accessToken: signRS256(t, s.signingKey, map[string]any{"exp": s.now.Add(5 * time.Minute).Unix()})}
+			return call{accessToken: signRS256(t, s.signingKey, map[string]any{"exp": s.startedAt.Add(5 * time.Minute).Unix()})}
 		},
 		"a token whose user is not a number": func(t *testing.T, s *stand) call {
 			t.Helper()
-			return call{accessToken: signRS256(t, s.signingKey, map[string]any{"sub": "müller@example.com", "exp": s.now.Add(5 * time.Minute).Unix()})}
+			return call{accessToken: signRS256(t, s.signingKey, map[string]any{"sub": "müller@example.com", "exp": s.startedAt.Add(5 * time.Minute).Unix()})}
 		},
 		"a token of user zero": func(t *testing.T, s *stand) call {
 			t.Helper()
-			return call{accessToken: signRS256(t, s.signingKey, map[string]any{"sub": "0", "exp": s.now.Add(5 * time.Minute).Unix()})}
+			return call{accessToken: signRS256(t, s.signingKey, map[string]any{"sub": "0", "exp": s.startedAt.Add(5 * time.Minute).Unix()})}
 		},
 		"a token of a negative user": func(t *testing.T, s *stand) call {
 			t.Helper()
-			return call{accessToken: signRS256(t, s.signingKey, map[string]any{"sub": "-7", "exp": s.now.Add(5 * time.Minute).Unix()})}
+			return call{accessToken: signRS256(t, s.signingKey, map[string]any{"sub": "-7", "exp": s.startedAt.Add(5 * time.Minute).Unix()})}
 		},
 		"something that is not a token": func(t *testing.T, _ *stand) call {
 			t.Helper()
@@ -396,7 +397,7 @@ func TestReadingAMeetingAnswers200ToAMemberOfItsWorkspace(t *testing.T) {
 		"data": {
 			"type": "meetings",
 			"id": "` + id + `",
-			"attributes": {"status": "open", "limits": {"participants": 10, "minutes": 120}, "created_at": "2026-11-14T10:00:00+00:00"},
+			"attributes": {"status": "open", "limits": {"participants": 10, "minutes": 120}, "created_at": "2126-11-14T10:00:00+00:00", "ended_at": null},
 			"relationships": {
 				"workspace": {"data": {"type": "workspaces", "id": "` + workspaceID + `"}},
 				"creator": {"data": {"type": "users", "id": "7"}}
@@ -539,6 +540,8 @@ func TestAMethodAPathDoesNotTakeAnswers405AndNamesTheOneItTakes(t *testing.T) {
 		"listing meetings":   {call{method: http.MethodGet, path: "/api/v1/meetings"}, "POST"},
 		"deleting a meeting": {call{method: http.MethodDelete, path: "/api/v1/meetings/" + uuid.NewV7().String()}, "GET"},
 		"reading a join":     {call{method: http.MethodGet, path: "/api/v1/meetings/" + uuid.NewV7().String() + "/join"}, "POST"},
+		"reading an end":     {call{method: http.MethodGet, path: "/api/v1/meetings/" + uuid.NewV7().String() + "/end"}, "POST"},
+		"deleting an end":    {call{method: http.MethodDelete, path: "/api/v1/meetings/" + uuid.NewV7().String() + "/end"}, "POST"},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {

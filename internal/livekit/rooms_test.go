@@ -40,12 +40,15 @@ func openMeeting(limits *meeting.Limits) meeting.Meeting {
 	}
 }
 
-// fakeLiveKit plays LiveKit's room service and remembers what it was asked to create.
+// fakeLiveKit plays LiveKit's room service and remembers what it was asked to create and
+// to delete. It has no rooms but those in existing.
 type fakeLiveKit struct {
 	server *httptest.Server
 
 	mu       sync.Mutex
 	created  []*lkproto.CreateRoomRequest
+	deleted  []*lkproto.DeleteRoomRequest
+	existing map[string]bool
 	bearers  []string
 	whatever http.HandlerFunc
 }
@@ -62,13 +65,17 @@ func newFakeLiveKit(t *testing.T) *fakeLiveKit {
 			whatever(w, r)
 			return
 		}
-		if r.Method != http.MethodPost || r.URL.Path != "/twirp/livekit.RoomService/CreateRoom" {
-			w.WriteHeader(http.StatusNotFound)
-			return
-		}
 		body, err := io.ReadAll(r.Body)
 		if err != nil {
 			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		if r.Method == http.MethodPost && r.URL.Path == "/twirp/livekit.RoomService/DeleteRoom" {
+			fake.deleteRoom(w, r, body)
+			return
+		}
+		if r.Method != http.MethodPost || r.URL.Path != "/twirp/livekit.RoomService/CreateRoom" {
+			w.WriteHeader(http.StatusNotFound)
 			return
 		}
 		asked := &lkproto.CreateRoomRequest{}
@@ -91,6 +98,30 @@ func newFakeLiveKit(t *testing.T) *fakeLiveKit {
 	}))
 	t.Cleanup(fake.server.Close)
 	return fake
+}
+
+// deleteRoom answers as LiveKit does: an empty message for a room that was there, and
+// Twirp's not_found for one that was not.
+func (f *fakeLiveKit) deleteRoom(w http.ResponseWriter, r *http.Request, body []byte) {
+	asked := &lkproto.DeleteRoomRequest{}
+	if err := proto.Unmarshal(body, asked); err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	f.mu.Lock()
+	f.deleted = append(f.deleted, asked)
+	f.bearers = append(f.bearers, strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
+	exists := f.existing[asked.GetRoom()]
+	delete(f.existing, asked.GetRoom())
+	f.mu.Unlock()
+
+	if !exists {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte(`{"code":"not_found","msg":"requested room does not exist"}`))
+		return
+	}
+	w.Header().Set("Content-Type", "application/protobuf")
 }
 
 func (f *fakeLiveKit) answersEveryCallWith(handler http.HandlerFunc) {
@@ -314,4 +345,100 @@ func signedPartVerifiedWith(token, secret string) (payload string, isSigned bool
 	mac := hmac.New(sha256.New, []byte(secret))
 	mac.Write([]byte(segments[0] + "." + segments[1]))
 	return segments[1], hmac.Equal(signature, mac.Sum(nil))
+}
+
+func TestCloseDeletesTheRoomNamedByTheMeeting(t *testing.T) {
+	t.Parallel()
+	fake := newFakeLiveKit(t)
+	of := openMeeting(&meeting.Limits{Participants: 10, Minutes: 120})
+	fake.existing = map[string]bool{of.ID.String(): true}
+
+	if err := fake.rooms(t, answersWithin).Close(t.Context(), of); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+
+	if len(fake.deleted) != 1 {
+		t.Fatalf("LiveKit was asked to delete %d rooms, want 1", len(fake.deleted))
+	}
+	if want := (&lkproto.DeleteRoomRequest{Room: of.ID.String()}); !proto.Equal(fake.deleted[0], want) {
+		t.Errorf("LiveKit was asked to delete %v, want %v", fake.deleted[0], want)
+	}
+	claims := claimsOfTokenSignedWith(t, fake.bearers[0], apiSecret)
+	if claims["iss"] != apiKey || !reflect.DeepEqual(claims["video"], map[string]any{"roomCreate": true}) {
+		t.Errorf("LiveKit was asked with the claims %v, want Meet's key and the one grant LiveKit deletes rooms for", claims)
+	}
+}
+
+func TestCloseTakesARoomThatIsNotThereForClosed(t *testing.T) {
+	t.Parallel()
+	fake := newFakeLiveKit(t)
+
+	err := fake.rooms(t, answersWithin).Close(t.Context(), openMeeting(nil))
+
+	if err != nil {
+		t.Errorf("got %v, want no error: LiveKit has closed the room by itself", err)
+	}
+	if len(fake.deleted) != 1 {
+		t.Errorf("LiveKit was asked to delete %d rooms, want 1", len(fake.deleted))
+	}
+}
+
+func TestCloseSaysTheRoomWasNotClosedWhenLiveKitDoesNotCloseIt(t *testing.T) {
+	t.Parallel()
+
+	failures := map[string]http.HandlerFunc{
+		"answers 500":        func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusInternalServerError) },
+		"refuses Meet's key": func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusUnauthorized) },
+		// A 404 that is not LiveKit's own: a proxy, or another service at that address.
+		"is not at that address": func(w http.ResponseWriter, _ *http.Request) { http.NotFound(w, nil) },
+		"answers what is no answer of its own": func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write([]byte(`<html>maintenance</html>`))
+		},
+	}
+	for name, failure := range failures {
+		t.Run("LiveKit "+name, func(t *testing.T) {
+			t.Parallel()
+			fake := newFakeLiveKit(t)
+			fake.answersEveryCallWith(failure)
+			of := openMeeting(nil)
+
+			err := fake.rooms(t, answersWithin).Close(t.Context(), of)
+
+			if !errors.Is(err, meeting.ErrRoomNotClosed) {
+				t.Errorf("got %v, want meeting.ErrRoomNotClosed", err)
+			}
+			var notClosed *meeting.RoomNotClosedError
+			if !errors.As(err, &notClosed) || notClosed.MeetingID != of.ID || notClosed.Cause == "" {
+				t.Errorf("got %#v, want it to name the meeting and say what LiveKit answered", err)
+			}
+		})
+	}
+
+	t.Run("LiveKit is silent past the timeout", func(t *testing.T) {
+		t.Parallel()
+		fake := newFakeLiveKit(t)
+		fake.answersEveryCallWith(func(_ http.ResponseWriter, r *http.Request) {
+			_, _ = io.Copy(io.Discard, r.Body)
+			<-r.Context().Done()
+		})
+
+		err := fake.rooms(t, 50*time.Millisecond).Close(t.Context(), openMeeting(nil))
+
+		if !errors.Is(err, meeting.ErrRoomNotClosed) {
+			t.Errorf("got %v, want meeting.ErrRoomNotClosed", err)
+		}
+	})
+
+	t.Run("LiveKit is down", func(t *testing.T) {
+		t.Parallel()
+		fake := newFakeLiveKit(t)
+		rooms := fake.rooms(t, answersWithin)
+		fake.server.Close()
+
+		err := rooms.Close(t.Context(), openMeeting(nil))
+
+		if !errors.Is(err, meeting.ErrRoomNotClosed) {
+			t.Errorf("got %v, want meeting.ErrRoomNotClosed", err)
+		}
+	})
 }

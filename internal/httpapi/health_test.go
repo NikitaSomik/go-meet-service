@@ -14,6 +14,7 @@ import (
 
 	"github.com/nikitasomik/go-meet-service/internal/accesstoken"
 	"github.com/nikitasomik/go-meet-service/internal/httpapi"
+	"github.com/nikitasomik/go-meet-service/internal/livekit"
 	"github.com/nikitasomik/go-meet-service/internal/meeting"
 	"github.com/nikitasomik/go-meet-service/internal/monolith"
 	"github.com/nikitasomik/go-meet-service/internal/postgres"
@@ -68,14 +69,17 @@ func getHealth(t *testing.T, databaseURL string) int {
 
 	now := time.Now
 	unreachableMonolith := monolith.NewAccess(&url.URL{Scheme: "http", Host: "monolith.invalid"}, serviceToken, monolithAnswersWithin)
-	meetings := postgres.NewMeetings(pool, joinsWaitAtMost)
+	meetings := postgres.NewMeetings(pool, meetingIsWaitedForAtMost)
 	reader := meeting.NewReader(unreachableMonolith, meetings)
+	liveKit := &fakeLiveKit{}
+	webhooks := livekit.NewWebhooks(livekit.Server{APIKey: liveKitsAPIKey, APISecret: liveKitsAPISecret})
 	server := httptest.NewServer(httpapi.NewRouter(
 		pool,
 		accesstoken.NewVerifier(&newSigningKey(t).PublicKey, now),
 		meeting.NewStarter(unreachableMonolith, meetings, now),
 		reader,
-		meeting.NewJoiner(reader, meetings, &fakeLiveKit{}, slog.New(slog.DiscardHandler)),
+		meeting.NewJoiner(reader, meetings, liveKit, slog.New(slog.DiscardHandler)),
+		meeting.NewEnder(reader, meetings, liveKit, webhooks, now, slog.New(slog.DiscardHandler)),
 		slog.New(slog.DiscardHandler),
 	))
 	t.Cleanup(server.Close)

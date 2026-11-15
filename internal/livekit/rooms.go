@@ -4,6 +4,7 @@ package livekit
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"net/url"
@@ -13,6 +14,7 @@ import (
 	"github.com/livekit/protocol/auth"
 	lkproto "github.com/livekit/protocol/livekit"
 	lksdk "github.com/livekit/server-sdk-go/v2"
+	"github.com/twitchtv/twirp"
 
 	"github.com/nikitasomik/go-meet-service/internal/meeting"
 )
@@ -65,6 +67,27 @@ func (r *Rooms) Open(ctx context.Context, of meeting.Meeting) error {
 	asked := time.Now()
 	if _, err := r.client.CreateRoom(ctx, room); err != nil {
 		return &meeting.RoomNotOpenedError{
+			MeetingID: of.ID,
+			Waited:    time.Since(asked).Round(time.Millisecond),
+			Cause:     err.Error(),
+		}
+	}
+	return nil
+}
+
+// Close deletes the room named by the meeting's id, which disconnects whoever is in it.
+// LiveKit closes an empty room by itself, so a room it says it does not have is closed.
+func (r *Rooms) Close(ctx context.Context, of meeting.Meeting) error {
+	ctx, cancel := context.WithTimeout(ctx, r.answersWithin)
+	defer cancel()
+	asked := time.Now()
+	_, err := r.client.DeleteRoom(ctx, &lkproto.DeleteRoomRequest{Room: of.ID.String()})
+	var refusal twirp.Error
+	if errors.As(err, &refusal) && refusal.Code() == twirp.NotFound {
+		return nil
+	}
+	if err != nil {
+		return &meeting.RoomNotClosedError{
 			MeetingID: of.ID,
 			Waited:    time.Since(asked).Round(time.Millisecond),
 			Cause:     err.Error(),

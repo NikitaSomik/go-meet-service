@@ -22,7 +22,7 @@ type Meetings struct {
 	holdsWaitAtMost time.Duration
 }
 
-// NewMeetings takes how long a HoldForRoom waits for a meeting that another one holds.
+// NewMeetings takes how long a hold waits for a meeting that another one holds.
 func NewMeetings(db *pgxpool.Pool, holdsWaitAtMost time.Duration) *Meetings {
 	return &Meetings{db: db, holdsWaitAtMost: holdsWaitAtMost}
 }
@@ -34,9 +34,9 @@ func (m *Meetings) Add(ctx context.Context, started meeting.Meeting) error {
 	}
 
 	_, err := m.db.Exec(ctx,
-		`INSERT INTO meetings (`+meetingColumns+`) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+		`INSERT INTO meetings (`+meetingColumns+`) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
 		[16]byte(started.ID), [16]byte(started.WorkspaceID), int64(started.CreatorID), string(started.Status),
-		participantsLimit, minutesLimit, started.CreatedAt, started.HasRoom,
+		participantsLimit, minutesLimit, started.CreatedAt, started.HasRoom, momentOrNull(started.EndedAt),
 	)
 	if err != nil {
 		return fmt.Errorf("store meeting %s: %w", started.ID, err)
@@ -44,7 +44,15 @@ func (m *Meetings) Add(ctx context.Context, started meeting.Meeting) error {
 	return nil
 }
 
-const meetingColumns = `id, workspace_id, creator_id, status, participants_limit, minutes_limit, created_at, has_room`
+const meetingColumns = `id, workspace_id, creator_id, status, participants_limit, minutes_limit, created_at, has_room, ended_at`
+
+// momentOrNull stores the zero time, which is the end of a meeting still open, as NULL.
+func momentOrNull(moment time.Time) *time.Time {
+	if moment.IsZero() {
+		return nil
+	}
+	return &moment
+}
 
 // Find returns meeting.ErrNotFound when no meeting has the id.
 func (m *Meetings) Find(ctx context.Context, id uuid.UUID) (meeting.Meeting, error) {
@@ -61,11 +69,72 @@ const lockNotAvailable = "55P03"
 
 // HoldForRoom locks the meeting's row until the room is stored, so a second call for the
 // same meeting waits here and then reads what the first one kept. One that waits longer
-// than Meetings was told gives up with meeting.ErrRoomBeingOpened.
+// than Meetings was told gives up with meeting.ErrHeldTooLong.
 func (m *Meetings) HoldForRoom(
 	ctx context.Context,
 	id uuid.UUID,
 	open func(ctx context.Context, held meeting.Meeting) error,
+) (meeting.Meeting, error) {
+	return m.hold(ctx, id, func(ctx context.Context, tx pgx.Tx, held meeting.Meeting) (meeting.Meeting, error) {
+		if err := open(ctx, held); err != nil {
+			return meeting.Meeting{}, err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE meetings SET has_room = true WHERE id = $1`, [16]byte(id)); err != nil {
+			return meeting.Meeting{}, fmt.Errorf("keep the room of meeting %s: %w", id, err)
+		}
+		held.HasRoom = true
+		return held, nil
+	})
+}
+
+// HoldToEnd locks the meeting's row as HoldForRoom does, so that an end and a first join
+// at once see each other's outcome.
+func (m *Meetings) HoldToEnd(
+	ctx context.Context,
+	id uuid.UUID,
+	end func(ctx context.Context, held meeting.Meeting) (meeting.Meeting, error),
+) (meeting.Meeting, error) {
+	return m.hold(ctx, id, func(ctx context.Context, tx pgx.Tx, held meeting.Meeting) (meeting.Meeting, error) {
+		ended, err := end(ctx, held)
+		if err != nil {
+			return meeting.Meeting{}, err
+		}
+		_, err = tx.Exec(ctx,
+			`UPDATE meetings SET status = $2, ended_at = $3 WHERE id = $1`,
+			[16]byte(id), string(ended.Status), momentOrNull(ended.EndedAt),
+		)
+		if err != nil {
+			return meeting.Meeting{}, fmt.Errorf("keep the end of meeting %s: %w", id, err)
+		}
+		return ended, nil
+	})
+}
+
+// OutOfTime returns the open meetings whose minutes limit had passed, counted from when
+// they were started.
+func (m *Meetings) OutOfTime(ctx context.Context, at time.Time) ([]meeting.Meeting, error) {
+	rows, err := m.db.Query(ctx,
+		`SELECT `+meetingColumns+` FROM meetings
+		WHERE status = 'open' AND minutes_limit IS NOT NULL AND created_at + make_interval(mins => minutes_limit) <= $1
+		ORDER BY created_at`,
+		at,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("load the meetings out of time at %s: %w", at.Format(time.RFC3339), err)
+	}
+	outOfTime, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (meeting.Meeting, error) { return meetingIn(row) })
+	if err != nil {
+		return nil, fmt.Errorf("load the meetings out of time at %s: %w", at.Format(time.RFC3339), err)
+	}
+	return outOfTime, nil
+}
+
+// hold runs change with the meeting's row locked and commits what change wrote through
+// tx; when change fails, nothing is kept.
+func (m *Meetings) hold(
+	ctx context.Context,
+	id uuid.UUID,
+	change func(ctx context.Context, tx pgx.Tx, held meeting.Meeting) (meeting.Meeting, error),
 ) (meeting.Meeting, error) {
 	tx, err := m.db.Begin(ctx)
 	if err != nil {
@@ -87,22 +156,19 @@ func (m *Meetings) HoldForRoom(
 	held, err := meetingIn(row)
 	var refused *pgconn.PgError
 	if errors.As(err, &refused) && refused.Code == lockNotAvailable {
-		return meeting.Meeting{}, fmt.Errorf("hold meeting %s, for %s: %w", id, m.holdsWaitAtMost, meeting.ErrRoomBeingOpened)
+		return meeting.Meeting{}, fmt.Errorf("hold meeting %s, for %s: %w", id, m.holdsWaitAtMost, meeting.ErrHeldTooLong)
 	}
 	if err != nil {
 		return meeting.Meeting{}, fmt.Errorf("hold meeting %s: %w", id, err)
 	}
-	if err := open(ctx, held); err != nil {
+	changed, err := change(ctx, tx, held)
+	if err != nil {
 		return meeting.Meeting{}, err
 	}
-	if _, err := tx.Exec(ctx, `UPDATE meetings SET has_room = true WHERE id = $1`, [16]byte(id)); err != nil {
-		return meeting.Meeting{}, fmt.Errorf("keep the room of meeting %s: %w", id, err)
-	}
 	if err := tx.Commit(ctx); err != nil {
-		return meeting.Meeting{}, fmt.Errorf("keep the room of meeting %s: %w", id, err)
+		return meeting.Meeting{}, fmt.Errorf("keep what became of meeting %s: %w", id, err)
 	}
-	held.HasRoom = true
-	return held, nil
+	return changed, nil
 }
 
 // meetingIn reads a row of meetingColumns; a row that is not there is meeting.ErrNotFound.
@@ -112,9 +178,12 @@ func meetingIn(row pgx.Row) (meeting.Meeting, error) {
 		creatorID                       int64
 		status                          string
 		participantsLimit, minutesLimit *int
+		endedAt                         *time.Time
 		found                           = meeting.Meeting{}
 	)
-	err := row.Scan(&meetingID, &workspaceID, &creatorID, &status, &participantsLimit, &minutesLimit, &found.CreatedAt, &found.HasRoom)
+	err := row.Scan(
+		&meetingID, &workspaceID, &creatorID, &status, &participantsLimit, &minutesLimit, &found.CreatedAt, &found.HasRoom, &endedAt,
+	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return meeting.Meeting{}, meeting.ErrNotFound
 	}
@@ -127,6 +196,9 @@ func meetingIn(row pgx.Row) (meeting.Meeting, error) {
 	found.Status = meeting.Status(status)
 	if participantsLimit != nil && minutesLimit != nil {
 		found.Limits = &meeting.Limits{Participants: *participantsLimit, Minutes: *minutesLimit}
+	}
+	if endedAt != nil {
+		found.EndedAt = *endedAt
 	}
 	return found, nil
 }

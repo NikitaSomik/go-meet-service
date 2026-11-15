@@ -38,6 +38,8 @@ func migratedDatabase(t *testing.T) *pgxpool.Pool {
 	return pool
 }
 
+// openMeeting was started a century from now: a Meet that runs on the database of the
+// tests ends by its own clock whatever has run out of time.
 func openMeeting(limits *meeting.Limits) meeting.Meeting {
 	return meeting.Meeting{
 		ID:          uuid.NewV7(),
@@ -45,7 +47,7 @@ func openMeeting(limits *meeting.Limits) meeting.Meeting {
 		CreatorID:   7,
 		Status:      meeting.StatusOpen,
 		Limits:      limits,
-		CreatedAt:   time.Date(2026, time.November, 14, 10, 0, 0, 123456000, time.UTC),
+		CreatedAt:   time.Date(2126, time.November, 14, 10, 0, 0, 123456000, time.UTC),
 	}
 }
 
@@ -246,8 +248,8 @@ func TestASecondHoldGivesUpWhenTheFirstHoldsTheMeetingTooLong(t *testing.T) {
 		t.Fatalf("the first HoldForRoom: %v", err)
 	}
 
-	if !errors.Is(errOfSecond, meeting.ErrRoomBeingOpened) {
-		t.Errorf("the second hold got %v, want meeting.ErrRoomBeingOpened", errOfSecond)
+	if !errors.Is(errOfSecond, meeting.ErrHeldTooLong) {
+		t.Errorf("the second hold got %v, want meeting.ErrHeldTooLong", errOfSecond)
 	}
 	if secondOpened {
 		t.Error("the second hold opened a room while the first held the meeting")
@@ -324,4 +326,238 @@ func someoneWaitsToHoldAMeeting(ctx context.Context, t *testing.T, db *pgxpool.P
 		t.Fatalf("ask the database who waits: %v", err)
 	}
 	return waits
+}
+
+func endsAt(at time.Time) func(context.Context, meeting.Meeting) (meeting.Meeting, error) {
+	return func(_ context.Context, held meeting.Meeting) (meeting.Meeting, error) {
+		return held.End(at)
+	}
+}
+
+func TestHoldToEndKeepsTheMeetingAsEndedAtThatMoment(t *testing.T) {
+	t.Parallel()
+	meetings := postgres.NewMeetings(migratedDatabase(t), holdsWaitAtMost)
+	added := openMeeting(&meeting.Limits{Participants: 10, Minutes: 120})
+	if err := meetings.Add(t.Context(), added); err != nil {
+		t.Fatalf("Add: %v", err)
+	}
+	endedAt := added.CreatedAt.Add(47*time.Minute + 123456*time.Microsecond)
+
+	var held meeting.Meeting
+	kept, err := meetings.HoldToEnd(t.Context(), added.ID, func(ctx context.Context, m meeting.Meeting) (meeting.Meeting, error) {
+		held = m
+		return endsAt(endedAt)(ctx, m)
+	})
+	if err != nil {
+		t.Fatalf("HoldToEnd: %v", err)
+	}
+
+	want := added
+	want.CreatedAt = held.CreatedAt
+	if !reflect.DeepEqual(held, want) || !held.CreatedAt.Equal(added.CreatedAt) {
+		t.Errorf("the end was given %+v, want the meeting as it was added, %+v", held, added)
+	}
+	want.Status, want.EndedAt = meeting.StatusEnded, endedAt
+	if !reflect.DeepEqual(kept, want) {
+		t.Errorf("got %+v, want %+v", kept, want)
+	}
+	found, err := meetings.Find(t.Context(), added.ID)
+	if err != nil {
+		t.Fatalf("Find: %v", err)
+	}
+	if found.Status != meeting.StatusEnded || !found.EndedAt.Equal(endedAt) {
+		t.Errorf("found the meeting %s at %s, want it ended at %s", found.Status, found.EndedAt, endedAt)
+	}
+}
+
+func TestHoldToEndKeepsNoEndThatWasRefused(t *testing.T) {
+	t.Parallel()
+	meetings := postgres.NewMeetings(migratedDatabase(t), holdsWaitAtMost)
+	added := openMeeting(nil)
+	if err := meetings.Add(t.Context(), added); err != nil {
+		t.Fatalf("Add: %v", err)
+	}
+
+	_, err := meetings.HoldToEnd(t.Context(), added.ID, func(context.Context, meeting.Meeting) (meeting.Meeting, error) {
+		return meeting.Meeting{}, errRoomRefused
+	})
+
+	if !errors.Is(err, errRoomRefused) {
+		t.Errorf("got %v, want the error of the end that was refused", err)
+	}
+	found, findErr := meetings.Find(t.Context(), added.ID)
+	if findErr != nil {
+		t.Fatalf("Find: %v", findErr)
+	}
+	if found.Status != meeting.StatusOpen || !found.EndedAt.IsZero() {
+		t.Errorf("found the meeting %s, ended at %s, want it open", found.Status, found.EndedAt)
+	}
+}
+
+func TestHoldToEndSaysNotFoundForAnIDNoMeetingHasAndEndsNothing(t *testing.T) {
+	t.Parallel()
+	meetings := postgres.NewMeetings(migratedDatabase(t), holdsWaitAtMost)
+
+	asked := false
+	_, err := meetings.HoldToEnd(t.Context(), uuid.NewV7(), func(_ context.Context, held meeting.Meeting) (meeting.Meeting, error) {
+		asked = true
+		return held, nil
+	})
+
+	if !errors.Is(err, meeting.ErrNotFound) {
+		t.Errorf("got %v, want meeting.ErrNotFound", err)
+	}
+	if asked {
+		t.Error("an end was asked for a meeting that does not exist")
+	}
+}
+
+func TestAnEndGivesUpWhenAJoinHoldsTheMeetingForItsRoomTooLong(t *testing.T) {
+	t.Parallel()
+	meetings := postgres.NewMeetings(migratedDatabase(t), 50*time.Millisecond)
+	added := openMeeting(nil)
+	if err := meetings.Add(t.Context(), added); err != nil {
+		t.Fatalf("Add: %v", err)
+	}
+
+	var (
+		errOfEnd error
+		ended    bool
+	)
+	_, err := meetings.HoldForRoom(t.Context(), added.ID, func(ctx context.Context, _ meeting.Meeting) error {
+		_, errOfEnd = meetings.HoldToEnd(ctx, added.ID, func(ctx context.Context, held meeting.Meeting) (meeting.Meeting, error) {
+			ended = true
+			return endsAt(added.CreatedAt.Add(time.Minute))(ctx, held)
+		})
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("HoldForRoom: %v", err)
+	}
+
+	if !errors.Is(errOfEnd, meeting.ErrHeldTooLong) {
+		t.Errorf("the end got %v, want meeting.ErrHeldTooLong", errOfEnd)
+	}
+	if ended {
+		t.Error("the meeting was ended while a join held it")
+	}
+	found, err := meetings.Find(t.Context(), added.ID)
+	if err != nil {
+		t.Fatalf("Find: %v", err)
+	}
+	if found.Status != meeting.StatusOpen || !found.HasRoom {
+		t.Errorf("found the meeting %s, with a room: %t, want it open with the join's room", found.Status, found.HasRoom)
+	}
+}
+
+func TestOutOfTimeGivesTheOpenMeetingsWhoseMinutesHaveRunOut(t *testing.T) {
+	t.Parallel()
+	meetings := postgres.NewMeetings(migratedDatabase(t), holdsWaitAtMost)
+	// Later than any meeting of another test starts, so that what is asked here is not
+	// what another test's round is asked.
+	started := time.Date(2226, time.November, 14, 10, 0, 0, 0, time.UTC)
+	limitOf120 := &meeting.Limits{Participants: 10, Minutes: 120}
+	at := started.Add(120 * time.Minute)
+
+	cases := map[string]struct {
+		limits    *meeting.Limits
+		startedAt time.Time
+		ended     bool
+		want      bool
+	}{
+		"exactly at its limit":            {limits: limitOf120, startedAt: started, want: true},
+		"long past its limit":             {limits: limitOf120, startedAt: started.Add(-72 * time.Hour), want: true},
+		"a millisecond before its limit":  {limits: limitOf120, startedAt: started.Add(time.Millisecond), want: false},
+		"with a longer limit, not yet up": {limits: &meeting.Limits{Participants: 50, Minutes: 240}, startedAt: started, want: false},
+		"without limits":                  {limits: nil, startedAt: started.Add(-72 * time.Hour), want: false},
+		"past its limit, ended already":   {limits: limitOf120, startedAt: started, ended: true, want: false},
+	}
+	added := map[string]meeting.Meeting{}
+	for name, c := range cases {
+		m := openMeeting(c.limits)
+		m.CreatedAt = c.startedAt
+		if err := meetings.Add(t.Context(), m); err != nil {
+			t.Fatalf("Add: %v", err)
+		}
+		if c.ended {
+			if _, err := meetings.HoldToEnd(t.Context(), m.ID, endsAt(c.startedAt.Add(time.Minute))); err != nil {
+				t.Fatalf("HoldToEnd: %v", err)
+			}
+		}
+		added[name] = m
+	}
+
+	outOfTime, err := meetings.OutOfTime(t.Context(), at)
+	if err != nil {
+		t.Fatalf("OutOfTime: %v", err)
+	}
+
+	given := map[uuid.UUID]meeting.Meeting{}
+	for _, m := range outOfTime {
+		given[m.ID] = m
+	}
+	for name, c := range cases {
+		got, isGiven := given[added[name].ID]
+		if isGiven != c.want {
+			t.Errorf("a meeting %s: given as out of time: %t, want %t", name, isGiven, c.want)
+		}
+		if isGiven && (got.Status != meeting.StatusOpen || !reflect.DeepEqual(got.Limits, c.limits) || !got.CreatedAt.Equal(c.startedAt)) {
+			t.Errorf("a meeting %s: given as %+v, want it as it was added", name, got)
+		}
+	}
+}
+
+func TestAnEndWaitsForTheJoinThatHoldsTheMeetingAndIsGivenItWithItsRoom(t *testing.T) {
+	t.Parallel()
+	db := migratedDatabase(t)
+	meetings := postgres.NewMeetings(db, holdsWaitAtMost)
+	added := openMeeting(nil)
+	if err := meetings.Add(t.Context(), added); err != nil {
+		t.Fatalf("Add: %v", err)
+	}
+
+	var (
+		endIsIn      = make(chan struct{})
+		endFoundRoom bool
+		end          sync.WaitGroup
+	)
+	_, err := meetings.HoldForRoom(t.Context(), added.ID, func(ctx context.Context, _ meeting.Meeting) error {
+		end.Go(func() {
+			_, err := meetings.HoldToEnd(ctx, added.ID, func(ctx context.Context, held meeting.Meeting) (meeting.Meeting, error) {
+				endFoundRoom = held.HasRoom
+				close(endIsIn)
+				return endsAt(added.CreatedAt.Add(time.Minute))(ctx, held)
+			})
+			if err != nil {
+				t.Errorf("HoldToEnd: %v", err)
+			}
+		})
+		// The room is opened once the end is either in its own turn, which the row lock
+		// forbids, or waiting for a lock in the database.
+		for {
+			select {
+			case <-endIsIn:
+				return roomOpens(ctx, added)
+			default:
+			}
+			if someoneWaitsToHoldAMeeting(ctx, t, db) {
+				return roomOpens(ctx, added)
+			}
+		}
+	})
+	if err != nil {
+		t.Fatalf("HoldForRoom: %v", err)
+	}
+	end.Wait()
+
+	if !endFoundRoom {
+		t.Error("the end was given the meeting without a room, want it to wait for the join and see its room")
+	}
+	found, err := meetings.Find(t.Context(), added.ID)
+	if err != nil {
+		t.Fatalf("Find: %v", err)
+	}
+	if found.Status != meeting.StatusEnded || !found.HasRoom {
+		t.Errorf("found the meeting %s, with a room: %t, want it ended with the join's room", found.Status, found.HasRoom)
+	}
 }

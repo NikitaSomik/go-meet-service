@@ -138,7 +138,7 @@ func TestJoiningAMeetingThatHasEndedAnswers409(t *testing.T) {
 				}
 			}
 			roomsBefore := len(s.liveKit.roomsOpened())
-			s.end(t, id)
+			s.markEndedInTheDatabase(t, id)
 
 			got := s.joinMeeting(t, s.tokenOf(t, owner), id)
 
@@ -175,7 +175,7 @@ func TestJoiningAMeetingAnswers404OutsideTheUsersReach(t *testing.T) {
 			id := s.idOfMeetingStartedByOwner(t, workspaceID)
 			s.monolith.memberHas(workspaceID, c.joiner, c.permissions, noLimits)
 			if c.ended {
-				s.end(t, id)
+				s.markEndedInTheDatabase(t, id)
 			}
 
 			got := s.joinMeeting(t, s.tokenOf(t, c.joiner), id)
@@ -284,7 +284,7 @@ func TestJoiningAMeetingAnswers503WhileLiveKitDoesNotOpenItsRoom(t *testing.T) {
 
 func TestJoiningAMeetingAnswers503WhenAnotherJoinIsStillOpeningItsRoom(t *testing.T) {
 	t.Parallel()
-	s := newStandWithJoinsWaitingAtMost(t, 50*time.Millisecond)
+	s := newStandWaitingForAMeetingAtMost(t, 50*time.Millisecond)
 	workspaceID := newWorkspaceID()
 	s.monolith.memberHas(workspaceID, owner, ownersPermissions, limitsOfTeam)
 	s.monolith.memberHas(workspaceID, viewer, viewersPermissions, limitsOfTeam)
