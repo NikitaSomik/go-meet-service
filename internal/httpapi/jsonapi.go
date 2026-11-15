@@ -75,7 +75,10 @@ func refusalOf(err error) (status int, refusal errorObject) {
 		return http.StatusNotFound, errorObject{Detail: "Not Found."}
 	case errors.Is(err, errMethodNotAllowed):
 		return http.StatusMethodNotAllowed, errorObject{Detail: "Method Not Allowed."}
-	case errors.Is(err, meeting.ErrAccessUnknown):
+	case errors.Is(err, meeting.ErrEnded):
+		return http.StatusConflict, errorObject{Detail: "The meeting has ended."}
+	case errors.Is(err, meeting.ErrAccessUnknown), errors.Is(err, meeting.ErrRoomNotOpened),
+		errors.Is(err, meeting.ErrRoomBeingOpened):
 		return http.StatusServiceUnavailable, errorObject{Detail: "Service Unavailable."}
 	case errors.Is(err, errBodyNotSentAsJSON):
 		return http.StatusUnsupportedMediaType, errorObject{
@@ -100,10 +103,14 @@ func refuse(w http.ResponseWriter, r *http.Request, logger *slog.Logger, err err
 	status, refusal := refusalOf(err)
 	refusal.Status = strconv.Itoa(status)
 
-	switch status {
-	case http.StatusServiceUnavailable:
+	switch {
+	case errors.Is(err, meeting.ErrAccessUnknown):
 		logMonolithNotSaying(r, logger, err)
-	case http.StatusInternalServerError:
+	case errors.Is(err, meeting.ErrRoomNotOpened):
+		logLiveKitNotOpening(r, logger, err)
+	case errors.Is(err, meeting.ErrRoomBeingOpened):
+		logger.WarnContext(r.Context(), "refused: another join was still opening the room of the meeting", "error", err)
+	case status == http.StatusInternalServerError:
 		logger.ErrorContext(r.Context(), "refused: an error Meet has no answer for", "error", err)
 	}
 	writeDocument(w, r, logger, status, errorDocument{JSONAPI: jsonAPIObject{Version: "1.1"}, Errors: []errorObject{refusal}})
@@ -122,6 +129,21 @@ func logMonolithNotSaying(r *http.Request, logger *slog.Logger, err error) {
 		"user_id", int64(unknown.UserID),
 		"waited", unknown.Waited.String(),
 		"error", unknown.Cause,
+	)
+}
+
+func logLiveKitNotOpening(r *http.Request, logger *slog.Logger, err error) {
+	const message = "refused: LiveKit did not open the room of a meeting"
+
+	var notOpened *meeting.RoomNotOpenedError
+	if !errors.As(err, &notOpened) {
+		logger.WarnContext(r.Context(), message, "error", err)
+		return
+	}
+	logger.WarnContext(r.Context(), message,
+		"meeting_id", notOpened.MeetingID.String(),
+		"waited", notOpened.Waited.String(),
+		"error", notOpened.Cause,
 	)
 }
 

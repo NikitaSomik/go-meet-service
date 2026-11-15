@@ -29,6 +29,7 @@ type meetings struct {
 	tokens  *accesstoken.Verifier
 	starter *meeting.Starter
 	reader  *meeting.Reader
+	joiner  *meeting.Joiner
 	logger  *slog.Logger
 }
 
@@ -67,11 +68,9 @@ func (m *meetings) start(w http.ResponseWriter, r *http.Request, userID meeting.
 }
 
 func (m *meetings) read(w http.ResponseWriter, r *http.Request, userID meeting.UserID) {
-	// An id in capitals is no meeting's, as in the monolith's routes.
-	sent := r.PathValue("id")
-	id, isOne := canonicalUUID(sent)
-	if !isOne || sent != strings.ToLower(sent) {
-		refuse(w, r, m.logger, meeting.ErrNotFound)
+	id, err := meetingIDIn(r)
+	if err != nil {
+		refuse(w, r, m.logger, err)
 		return
 	}
 	found, err := m.reader.Read(r.Context(), userID, id)
@@ -80,6 +79,34 @@ func (m *meetings) read(w http.ResponseWriter, r *http.Request, userID meeting.U
 		return
 	}
 	writeDocument(w, r, m.logger, http.StatusOK, documentOf(found))
+}
+
+func (m *meetings) join(w http.ResponseWriter, r *http.Request, userID meeting.UserID) {
+	id, err := meetingIDIn(r)
+	if err != nil {
+		refuse(w, r, m.logger, err)
+		return
+	}
+	entry, err := m.joiner.Join(r.Context(), userID, id)
+	if err != nil {
+		refuse(w, r, m.logger, err)
+		return
+	}
+
+	// The answer carries a token: nothing between Meet and the browser keeps it.
+	w.Header().Set("Cache-Control", "no-store")
+	writeDocument(w, r, m.logger, http.StatusOK, roomDocumentOf(entry))
+}
+
+// meetingIDIn reads the id in the path. One that is not a UUID is no meeting's, and
+// neither is one in capitals, as in the monolith's routes.
+func meetingIDIn(r *http.Request) (uuid.UUID, error) {
+	sent := r.PathValue("id")
+	id, isOne := canonicalUUID(sent)
+	if !isOne || sent != strings.ToLower(sent) {
+		return uuid.UUID{}, meeting.ErrNotFound
+	}
+	return id, nil
 }
 
 func (m *meetings) notFound(w http.ResponseWriter, r *http.Request) {
@@ -197,6 +224,29 @@ func documentOf(m meeting.Meeting) resourceDocument {
 				Creator:   relationship{Data: resourceIdentifier{Type: "users", ID: strconv.FormatInt(int64(m.CreatorID), 10)}},
 			},
 			Links: resourceLinks{Self: pathOf(m)},
+		},
+	}
+}
+
+type roomResource struct {
+	Type       string         `json:"type"`
+	ID         string         `json:"id"`
+	Attributes roomAttributes `json:"attributes"`
+}
+
+type roomAttributes struct {
+	URL   string `json:"url"`
+	Token string `json:"token"`
+}
+
+// roomDocumentOf names the room as LiveKit does, by its meeting's id.
+func roomDocumentOf(entry meeting.RoomEntry) resourceDocument {
+	return resourceDocument{
+		JSONAPI: jsonAPIObject{Version: "1.1"},
+		Data: roomResource{
+			Type:       "rooms",
+			ID:         entry.MeetingID.String(),
+			Attributes: roomAttributes{URL: entry.URL, Token: entry.Token},
 		},
 	}
 }

@@ -385,6 +385,141 @@
                     }
                 }
             }
+        },
+        "/api/v1/meetings/{id}/join": {
+            "post": {
+                "operationId": "joinMeeting",
+                "summary": "Join a meeting",
+                "description": "Takes `view` in the meeting's workspace, asked of the monolith at every join, and no request body. The first join opens the meeting's room in LiveKit, with the limit of participants fixed when the meeting started; joins at once open one room. The browser then connects to LiveKit itself, at `attributes.url` with `attributes.token`. The token is the user's for this room only and is good for ten minutes, which is the time to connect, not the time to stay.",
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "LiveKit's address and a LiveKit token of the user for the meeting's room. The room is named by the meeting's id. Sent with `Cache-Control: no-store`.",
+                        "headers": {
+                            "Cache-Control": {
+                                "schema": {
+                                    "type": "string",
+                                    "example": "no-store"
+                                }
+                            }
+                        },
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/RoomDocument"
+                                },
+                                "example": {
+                                    "jsonapi": {
+                                        "version": "1.1"
+                                    },
+                                    "data": {
+                                        "type": "rooms",
+                                        "id": "019a7c2e-9d41-7b0c-8a53-0f6e4d2c1b7a",
+                                        "attributes": {
+                                            "url": "wss://livekit.example.com",
+                                            "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI3In0.signature"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "No `access_token` cookie, or a token that is expired, forged, not signed with RS256 or names no user",
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorDocument"
+                                },
+                                "example": {
+                                    "jsonapi": {
+                                        "version": "1.1"
+                                    },
+                                    "errors": [
+                                        {
+                                            "status": "401",
+                                            "detail": "Unauthorized."
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "The meeting does not exist, the id is not a UUID, or the user is not a member of the meeting's workspace or has lost `view` in it since; none is told apart from the others, also when the meeting has ended",
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorDocument"
+                                },
+                                "example": {
+                                    "jsonapi": {
+                                        "version": "1.1"
+                                    },
+                                    "errors": [
+                                        {
+                                            "status": "404",
+                                            "detail": "Not Found."
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "The meeting has ended; an ended meeting is not joined again",
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorDocument"
+                                },
+                                "example": {
+                                    "jsonapi": {
+                                        "version": "1.1"
+                                    },
+                                    "errors": [
+                                        {
+                                            "status": "409",
+                                            "detail": "The meeting has ended."
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "The monolith is down, does not answer within 2 seconds or answers something unexpected, or LiveKit does not open the room within 2 seconds on the first join. Nothing is kept of a room that was not opened: the next join tries again. Also a join that has waited 3 seconds for another join that is opening the room",
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorDocument"
+                                },
+                                "example": {
+                                    "jsonapi": {
+                                        "version": "1.1"
+                                    },
+                                    "errors": [
+                                        {
+                                            "status": "503",
+                                            "detail": "Service Unavailable."
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     },
     "components": {
@@ -631,6 +766,62 @@
                             "header": {
                                 "type": "string",
                                 "description": "The name of a request header"
+                            }
+                        }
+                    }
+                }
+            },
+            "RoomDocument": {
+                "type": "object",
+                "required": [
+                    "jsonapi",
+                    "data"
+                ],
+                "properties": {
+                    "jsonapi": {
+                        "$ref": "#/components/schemas/JsonApiObject"
+                    },
+                    "data": {
+                        "$ref": "#/components/schemas/Room"
+                    }
+                }
+            },
+            "Room": {
+                "type": "object",
+                "description": "LiveKit's side of a meeting, as one user enters it",
+                "required": [
+                    "type",
+                    "id",
+                    "attributes"
+                ],
+                "properties": {
+                    "type": {
+                        "type": "string",
+                        "enum": [
+                            "rooms"
+                        ]
+                    },
+                    "id": {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "The meeting's id, which is the room's name in LiveKit"
+                    },
+                    "attributes": {
+                        "type": "object",
+                        "required": [
+                            "url",
+                            "token"
+                        ],
+                        "properties": {
+                            "url": {
+                                "type": "string",
+                                "format": "uri",
+                                "description": "LiveKit's address for the browser",
+                                "example": "wss://livekit.example.com"
+                            },
+                            "token": {
+                                "type": "string",
+                                "description": "The LiveKit token: the user's id as its identity, the grant to join this room only"
                             }
                         }
                     }

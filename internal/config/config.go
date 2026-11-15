@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 )
 
@@ -20,6 +21,12 @@ type Config struct {
 	MonolithURL *url.URL
 	// MonolithServiceToken is what Meet presents to them.
 	MonolithServiceToken string
+	// LiveKitURL is where Meet reaches LiveKit's API.
+	LiveKitURL *url.URL
+	// LiveKitPublicURL is where a browser reaches LiveKit, which a member who joins is told.
+	LiveKitPublicURL *url.URL
+	LiveKitAPIKey    string
+	LiveKitAPISecret string
 }
 
 // FromEnv takes the lookup instead of calling os.LookupEnv so that a test can give it an
@@ -30,6 +37,10 @@ func FromEnv(lookupEnv func(name string) (string, bool)) (Config, error) {
 	publicKeyPEM := env.value("ACCESS_TOKEN_PUBLIC_KEY")
 	monolithURL := env.value("MONOLITH_URL")
 	cfg.MonolithServiceToken = env.value("MONOLITH_SERVICE_TOKEN")
+	liveKitURL := env.value("LIVEKIT_URL")
+	liveKitPublicURL := env.value("LIVEKIT_PUBLIC_URL")
+	cfg.LiveKitAPIKey = env.value("LIVEKIT_API_KEY")
+	cfg.LiveKitAPISecret = env.value("LIVEKIT_API_SECRET")
 	if err := env.missingVariables(); err != nil {
 		return Config{}, err
 	}
@@ -38,8 +49,14 @@ func FromEnv(lookupEnv func(name string) (string, bool)) (Config, error) {
 	if cfg.AccessTokenPublicKey, err = rsaPublicKey(publicKeyPEM); err != nil {
 		return Config{}, fmt.Errorf("ACCESS_TOKEN_PUBLIC_KEY: %w", err)
 	}
-	if cfg.MonolithURL, err = baseURL(monolithURL); err != nil {
+	if cfg.MonolithURL, err = httpURL(monolithURL); err != nil {
 		return Config{}, fmt.Errorf("MONOLITH_URL: %w", err)
+	}
+	if cfg.LiveKitURL, err = httpURL(liveKitURL); err != nil {
+		return Config{}, fmt.Errorf("LIVEKIT_URL: %w", err)
+	}
+	if cfg.LiveKitPublicURL, err = webSocketURL(liveKitPublicURL); err != nil {
+		return Config{}, fmt.Errorf("LIVEKIT_PUBLIC_URL: %w", err)
 	}
 	return cfg, nil
 }
@@ -91,10 +108,20 @@ func rsaPublicKey(pemText string) (*rsa.PublicKey, error) {
 	return rsaKey, nil
 }
 
-func baseURL(text string) (*url.URL, error) {
+func httpURL(text string) (*url.URL, error) {
+	return bareURL(text, []string{"http", "https"}, "an http or https URL with a host, such as http://nginx")
+}
+
+func webSocketURL(text string) (*url.URL, error) {
+	return bareURL(text, []string{"ws", "wss"}, "a ws or wss URL with a host, such as wss://livekit.example.com")
+}
+
+// bareURL never repeats the value in its error: a URL may carry credentials. mustBe
+// finishes the error's "must be …".
+func bareURL(text string, schemes []string, mustBe string) (*url.URL, error) {
 	parsed, err := url.Parse(text)
-	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
-		return nil, errors.New("must be an http or https URL with a host, such as http://nginx")
+	if err != nil || !slices.Contains(schemes, parsed.Scheme) || parsed.Host == "" {
+		return nil, errors.New("must be " + mustBe)
 	}
 	if parsed.RawQuery != "" || parsed.Fragment != "" || parsed.User != nil {
 		return nil, errors.New("must be a bare address: no credentials, query or fragment")

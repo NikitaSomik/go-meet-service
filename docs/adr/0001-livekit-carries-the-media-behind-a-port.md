@@ -35,6 +35,16 @@ not Meet.
   user's id, so a second device takes the place of the first.
 - **The browser connects to LiveKit directly** with the address and the token Meet answers;
   media never passes through Meet.
+- **A LiveKit token is good for ten minutes and lets its user into one room, nothing
+  more.** It is used once, to connect; LiveKit renews it for whoever is in the room. A
+  member who has lost the workspace cannot connect with a token issued long before.
+- **Meet knows LiveKit by two addresses**: the one it calls itself and the one a browser is
+  told. Inside Docker they differ.
+- **That a meeting has a room is kept with the meeting**, set under a lock on its row once
+  LiveKit has opened the room. A room LiveKit did not open is not remembered, so the next
+  join tries again; opening a room that exists changes nothing in LiveKit. A join that
+  finds another one opening the room waits for it three seconds, then is refused with
+  `503`: while LiveKit is slow, waiting joins do not pile up on the database.
 - **Tests replace LiveKit with a fake behind the port.** The adapter is tested on what it
   produces — the token's identity, room and grants, decoded — not against a running server.
 - **In development LiveKit runs in docker compose in dev mode**, with its built-in key.

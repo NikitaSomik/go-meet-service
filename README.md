@@ -49,12 +49,13 @@ flowchart LR
 
 ## What is here now
 
-A member starts a meeting and members read it. Joining a meeting and ending it come next.
+A member starts a meeting, and members read it and join it. Ending a meeting comes next.
 
 | Endpoint | What it does |
 |---|---|
 | `POST /api/v1/meetings` | Starts a meeting in the workspace of `{"workspace_id": "…"}` for a member who holds `host_meetings`, with the plan's limits fixed at that moment: `201` |
 | `GET /api/v1/meetings/{id}` | Gives the meeting to a member of its workspace: `200` |
+| `POST /api/v1/meetings/{id}/join` | Lets a member of the meeting's workspace into its room: `200` with LiveKit's address and a LiveKit token of that user for that room, good for ten minutes. The first join opens the room, bounded by the meeting's limit of participants |
 | `GET /health` | `200` when the database answers, `503` when it does not |
 
 The meeting endpoints are described in [docs/openapi.json](docs/openapi.json), written by
@@ -67,8 +68,9 @@ with a JSON:API error document:
 | `403` | A member without `host_meetings` starts a meeting |
 | `404` | The workspace or the meeting does not exist, or the user is not a member of it; the two are not told apart |
 | `405` | A path of the API asked with a method it does not take; `Allow` names the one it takes |
+| `409` | A member joins a meeting that has ended |
 | `422` | `workspace_id` is missing, empty or not a UUID |
-| `503` | The monolith is down, slow (2 seconds) or answers something unexpected: Meet never guesses a permission |
+| `503` | The monolith is down, slow (2 seconds) or answers something unexpected: Meet never guesses a permission. Or LiveKit does not open the room of a first join within 2 seconds, or a join has waited 3 seconds for another one that is opening the room |
 
 Meet is configured by environment variables only. Each is required, and a missing one
 stops Meet at start with a message that names it:
@@ -80,13 +82,18 @@ stops Meet at start with a message that names it:
 | `ACCESS_TOKEN_PUBLIC_KEY` | The monolith's public key for access tokens: the key itself in PEM, not a path to it |
 | `MONOLITH_URL` | Where Meet reaches the monolith's internal endpoints, such as `http://nginx` |
 | `MONOLITH_SERVICE_TOKEN` | What Meet presents there; the monolith holds the same value as `MEET_SERVICE_TOKEN` |
+| `LIVEKIT_URL` | Where Meet reaches LiveKit's API, such as `http://livekit:7880` |
+| `LIVEKIT_PUBLIC_URL` | Where a browser reaches LiveKit, which a member who joins is told, such as `wss://livekit.example.com` |
+| `LIVEKIT_API_KEY` | The key Meet signs LiveKit tokens and its calls to LiveKit with |
+| `LIVEKIT_API_SECRET` | The secret of that key |
 
 `meet migrate` brings the database to the newest migration and needs only `DATABASE_URL`.
 
 ## Run it
 
-Docker runs Meet, its PostgreSQL and LiveKit in dev mode. Meet's three variables about the
-monolith come from `.env.local`, which git ignores; with the monolith checked out beside
+Docker runs Meet, its PostgreSQL and LiveKit in dev mode, with LiveKit's built-in dev key
+set in `compose.yaml`. Meet's three variables about the monolith come from `.env.local`,
+which git ignores; with the monolith checked out beside
 this repository:
 
 ```sh
