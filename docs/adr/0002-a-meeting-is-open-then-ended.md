@@ -1,8 +1,8 @@
 # 0002. A meeting is open, then ended, and its end is learnt from LiveKit's signed webhook
 
 - Status: accepted
-- Date: YYYY-MM-DD — when the decision reached `main`, taken from git history
-- Implemented in: #PR
+- Date: 2026-11-15
+- Implemented in: #6
 
 ## Context
 
