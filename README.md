@@ -124,15 +124,16 @@ repository, then
   echo "ACCESS_TOKEN_PUBLIC_KEY=\"$(cat ../symfony-todo-app/config/jwt/public.pem)\""
   echo "MONOLITH_SERVICE_TOKEN=$(grep '^MEET_SERVICE_TOKEN=' ../symfony-todo-app/.env.local | cut -d= -f2-)"
 } > .env.local
-docker compose -f compose.yaml -f compose.monolith.yaml up -d --wait
+make up-with-monolith
 ```
 
-`compose.monolith.yaml` joins `meet`, and only `meet`, to the monolith's network,
-`todo-app-network`, where its nginx finds it, and sets `MONOLITH_URL` to port 8080 of that
-nginx, the only port where it answers the internal endpoints. Both stacks have a `db`, so
-Meet reaches its own as `meet-db`: on two networks a bare `db` could be either. Stop Meet
-before the monolith, whose network cannot be removed while `meet` is on it, and run the
-command above again after the monolith's stack is recreated.
+`make up-with-monolith` adds `compose.monolith.yaml`, which joins `meet`, and only `meet`,
+to the monolith's network, `todo-app-network`, where its nginx finds it, and sets
+`MONOLITH_URL` to port 8080 of that nginx, the only port where it answers the internal
+endpoints. Both stacks have a `db`, so Meet reaches its own as `meet-db`: on two networks a
+bare `db` could be either. Stop Meet before the monolith, whose network cannot be removed
+while `meet` is on it, and run `make up-with-monolith` again after the monolith's stack is
+recreated.
 
 LiveKit is told two things in `compose.yaml`, and needs both wherever it runs: to send its
 webhooks to Meet's `/internal/v1/livekit/webhook`, signed with the key Meet holds, and not
