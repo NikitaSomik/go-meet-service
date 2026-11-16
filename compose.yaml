@@ -7,7 +7,7 @@ services:
         required: false
     environment:
       LISTEN_ADDR: ":8080"
-      DATABASE_URL: postgres://meet:secret@db:5432/meet?sslmode=disable
+      DATABASE_URL: postgres://meet:secret@meet-db:5432/meet?sslmode=disable
       LIVEKIT_URL: http://livekit:7880
       LIVEKIT_PUBLIC_URL: ws://127.0.0.1:${LIVEKIT_HOST_PORT:-7880}
       LIVEKIT_API_KEY: devkey
@@ -24,13 +24,17 @@ services:
     build: .
     command: ["migrate"]
     environment:
-      DATABASE_URL: postgres://meet:secret@db:5432/meet?sslmode=disable
+      DATABASE_URL: postgres://meet:secret@meet-db:5432/meet?sslmode=disable
     depends_on:
       db:
         condition: service_healthy
 
   db:
     image: postgres:18-alpine
+    networks:
+      default:
+        aliases:
+          - meet-db
     restart: unless-stopped
     environment:
       POSTGRES_DB: meet
@@ -50,7 +54,7 @@ services:
   livekit:
     image: livekit/livekit-server:v1.13.11
     restart: unless-stopped
-    command: --dev --bind 0.0.0.0
+    command: --dev --bind 0.0.0.0 --node-ip 127.0.0.1
     environment:
       LIVEKIT_CONFIG: |
         room:

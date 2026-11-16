@@ -89,7 +89,7 @@ stops Meet at start with a message that names it:
 | `LISTEN_ADDR` | The address Meet listens on, such as `:8080` |
 | `DATABASE_URL` | Meet's PostgreSQL database, `postgres://user:password@host:5432/meet` |
 | `ACCESS_TOKEN_PUBLIC_KEY` | The monolith's public key for access tokens: the key itself in PEM, not a path to it |
-| `MONOLITH_URL` | Where Meet reaches the monolith's internal endpoints, such as `http://nginx` |
+| `MONOLITH_URL` | Where Meet reaches the monolith's internal endpoints, such as `http://nginx:8080` |
 | `MONOLITH_SERVICE_TOKEN` | What Meet presents there; the monolith holds the same value as `MEET_SERVICE_TOKEN` |
 | `LIVEKIT_URL` | Where Meet reaches LiveKit's API, such as `http://livekit:7880` |
 | `LIVEKIT_PUBLIC_URL` | Where a browser reaches LiveKit, which a member who joins is told, such as `wss://livekit.example.com` |
@@ -102,28 +102,46 @@ stops Meet at start with a message that names it:
 
 Docker runs Meet, its PostgreSQL and LiveKit in dev mode, with LiveKit's built-in dev key
 set in `compose.yaml`. Meet's three variables about the monolith come from `.env.local`,
-which git ignores; with the monolith checked out beside
-this repository:
+which git ignores.
+
+Alone, for the tests and for Meet's own work:
 
 ```sh
-{
-  echo "ACCESS_TOKEN_PUBLIC_KEY=\"$(cat ../symfony-todo-app/config/jwt/public.pem)\""
-  echo "MONOLITH_URL=http://host.docker.internal"
-  echo "MONOLITH_SERVICE_TOKEN=$(grep '^MEET_SERVICE_TOKEN=' ../symfony-todo-app/.env.local | cut -d= -f2-)"
-} > .env.local
 make up
 curl -i http://127.0.0.1:8081/health
 ```
 
+Without `.env.local` the database and LiveKit still run, which is all the tests need, and
+Meet keeps restarting with a log line that names the missing variables.
+
+With the monolith, behind its nginx, so that a browser reaches Meet at
+`http://localhost/api/v1/meetings` with its cookie: start the monolith's stack first, from
+[symfony-todo-app](https://github.com/NikitaSomik/symfony-todo-app) checked out beside this
+repository, then
+
+```sh
+{
+  echo "ACCESS_TOKEN_PUBLIC_KEY=\"$(cat ../symfony-todo-app/config/jwt/public.pem)\""
+  echo "MONOLITH_SERVICE_TOKEN=$(grep '^MEET_SERVICE_TOKEN=' ../symfony-todo-app/.env.local | cut -d= -f2-)"
+} > .env.local
+docker compose -f compose.yaml -f compose.monolith.yaml up -d --wait
+```
+
+`compose.monolith.yaml` joins `meet`, and only `meet`, to the monolith's network,
+`todo-app-network`, where its nginx finds it, and sets `MONOLITH_URL` to port 8080 of that
+nginx, the only port where it answers the internal endpoints. Both stacks have a `db`, so
+Meet reaches its own as `meet-db`: on two networks a bare `db` could be either. Stop Meet
+before the monolith, whose network cannot be removed while `meet` is on it, and run the
+command above again after the monolith's stack is recreated.
+
 LiveKit is told two things in `compose.yaml`, and needs both wherever it runs: to send its
 webhooks to Meet's `/internal/v1/livekit/webhook`, signed with the key Meet holds, and not
 to create rooms by itself (`room.auto_create: false`), so that a LiveKit token still good
-does not bring back the room of a meeting that has ended.
+does not bring back the room of a meeting that has ended. Locally it also gives browsers
+`127.0.0.1` as the address of its media (`--node-ip`), where its ports are published: a
+browser on macOS cannot reach a container's address.
 
-`make up` applies the migrations before Meet starts. Without `.env.local` the database and
-LiveKit still run, which is all the tests need, and Meet keeps restarting with a log line
-that names the missing variables. Running the monolith and Meet as one stack, behind one
-nginx, is the monolith's side of the work.
+`make up` applies the migrations before Meet starts.
 
 | Service | Address on the host | Change the port with |
 |---|---|---|

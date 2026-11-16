@@ -1,0 +1,11 @@
+services:
+  meet:
+    environment:
+      MONOLITH_URL: http://nginx:8080
+    networks:
+      - default
+      - todo-app-network
+
+networks:
+  todo-app-network:
+    external: true
