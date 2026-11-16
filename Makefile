@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help build up down logs fmt check-fmt vet lint vuln test verify-fast verify
+.PHONY: help build up up-with-monolith down logs fmt check-fmt vet lint vuln test verify-fast verify
 
 GOLANGCI_LINT := go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
 GOVULNCHECK   := go run golang.org/x/vuln/cmd/govulncheck@v1.9.0
@@ -12,6 +12,9 @@ build:          ## Rebuild the Meet image
 
 up:             ## Start Meet, PostgreSQL and LiveKit
 	docker compose up -d --wait
+
+up-with-monolith: ## Start them on the monolith's network, behind its nginx; the monolith first
+	docker compose -f compose.yaml -f compose.monolith.yaml up -d --wait
 
 down:           ## Stop the containers
 	docker compose down
