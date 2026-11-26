@@ -1,6 +1,9 @@
 # go-meet-service
 
 ![CI](https://github.com/NikitaSomik/go-meet-service/actions/workflows/ci.yml/badge.svg)
+![Go](https://img.shields.io/badge/Go-1.27-00ADD8?logo=go&logoColor=white)
+![LiveKit](https://img.shields.io/badge/LiveKit-1.13-1F8CF9?logo=livekit&logoColor=white)
+![golangci-lint](https://img.shields.io/badge/golangci--lint-v2-brightgreen)
 
 Meet: the video meetings of a task tracker, a Go service beside the Symfony monolith
 [symfony-todo-app](https://github.com/NikitaSomik/symfony-todo-app). Members of a workspace
