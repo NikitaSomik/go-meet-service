@@ -88,8 +88,8 @@ it). PostgreSQL and LiveKit run in Docker: `make up` first. `make help` lists th
   dependency only for what it cannot do well (the PostgreSQL driver, LiveKit's SDK). A new
   dependency is agreed with Nikita before `go get`.
 - Layout: `cmd/meet` wires the service; `internal/<package>` holds the rest, one package
-  per concern (`httpapi`, `accesstoken`, `meeting`, `postgres`, `livekit`, `monolith`,
-  `config`); `migrations/` holds the SQL files. The domain package imports no adapter;
+  per concern (`httpapi`, `accesstoken`, `accesscache`, `meeting`, `postgres`, `livekit`,
+  `monolith`, `config`); `migrations/` holds the SQL files. The domain package imports no adapter;
   adapters import the domain.
 - `context.Context` is the first parameter of anything that does I/O or may block, and is
   never stored in a struct.
