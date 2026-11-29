@@ -66,6 +66,13 @@ it, when its minutes are up, or when everyone has left.
 | `POST /internal/v1/livekit/webhook` | Takes LiveKit's webhooks, by their signature and without a cookie: a signed `room_finished` ends the meeting of that room, anything else signed changes nothing, all `200`; one that is signed and cannot be read is `400`. Outside `/api`, so not reachable through nginx |
 | `GET /health` | `200` when the database answers, `503` when it does not |
 
+Meet keeps the monolith's answer about a member in a workspace in memory: 5 minutes when
+the member may do something, 30 seconds when the user is not a member or the workspace does
+not exist. Requests that miss the same member at the same moment wait for one call to the
+monolith. An answer the monolith did not give is not kept, and an answer kept before the
+monolith went down serves until it expires. So a member removed in the monolith keeps their
+access in Meet for up to 5 minutes. Expired answers are swept once a minute.
+
 A meeting with a limit of minutes is ended by Meet when they are up, counted from its
 start, and its room is closed. Meet looks for such meetings every ten seconds and once
 when it starts, so a meeting ends at most ten seconds late, and one that ran out while Meet
@@ -79,12 +86,12 @@ with a JSON:API error document:
 | Status | When |
 |---|---|
 | `401` | No `access_token` cookie, or a token that is expired, forged or not signed with RS256. For a webhook: one that LiveKit's key did not sign |
-| `403` | A member without `host_meetings` starts a meeting, or a member ends a meeting someone else started |
+| `403` | A member without `host_meetings` starts a meeting, or a member ends a meeting someone else started. Or a start, join or end sent by a page of another origin: its `Origin` header is present and is not `APPLICATION_ORIGIN`; the error names the header in `source.header`, and the monolith is not asked |
 | `404` | The workspace or the meeting does not exist, or the user is not a member of it; the two are not told apart |
 | `405` | A path of the API asked with a method it does not take; `Allow` names the one it takes |
 | `409` | A member joins a meeting that has ended, or its creator ends it again |
 | `422` | `workspace_id` is missing, empty or not a UUID |
-| `503` | The monolith is down, slow (2 seconds) or answers something unexpected: Meet never guesses a permission. Or LiveKit does not open the room of a first join, or close the room of an end, within 2 seconds: the meeting stays as it was and the request may be sent again. Or a join or an end has waited 3 seconds for another one that holds the meeting |
+| `503` | The monolith is down, slow (2 seconds) or answers something unexpected, when Meet keeps no answer about the member: Meet never guesses a permission. Or LiveKit does not open the room of a first join, or close the room of an end, within 2 seconds: the meeting stays as it was and the request may be sent again. Or a join or an end has waited 3 seconds for another one that holds the meeting |
 
 Meet is configured by environment variables only. Each is required, and a missing one
 stops Meet at start with a message that names it:
@@ -100,14 +107,16 @@ stops Meet at start with a message that names it:
 | `LIVEKIT_PUBLIC_URL` | Where a browser reaches LiveKit, which a member who joins is told, such as `wss://livekit.example.com` |
 | `LIVEKIT_API_KEY` | The key Meet signs LiveKit tokens and its calls to LiveKit with, and LiveKit its webhooks |
 | `LIVEKIT_API_SECRET` | The secret of that key |
+| `APPLICATION_ORIGIN` | The origin of the application's pages, as a browser writes it in the `Origin` header, such as `https://app.example.com`: the address the browser opens the monolith's front at. A start, join or end from any other origin is refused |
 
 `meet migrate` brings the database to the newest migration and needs only `DATABASE_URL`.
 
 ## Run it
 
 Docker runs Meet, its PostgreSQL and LiveKit in dev mode, with LiveKit's built-in dev key
-set in `compose.yaml`. Meet's three variables about the monolith come from `.env.local`,
-which git ignores.
+set in `compose.yaml`, which also sets `APPLICATION_ORIGIN` to `http://localhost`, where a
+browser opens the monolith's front behind its nginx. Meet's three variables about the
+monolith come from `.env.local`, which git ignores.
 
 Alone, for the tests and for Meet's own work:
 

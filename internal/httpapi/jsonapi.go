@@ -44,6 +44,7 @@ type errorSource struct {
 
 var (
 	errNoAccessToken      = errors.New("the request carries no access_token cookie")
+	errForeignOrigin      = errors.New("the request was sent by a page of another origin")
 	errMethodNotAllowed   = errors.New("the path does not take the request's method")
 	errBodyNotSentAsJSON  = errors.New("the request body is not sent as application/json")
 	errBodyNotAJSONObject = errors.New("the request body is not a JSON object")
@@ -71,6 +72,8 @@ func refusalOf(err error) (status int, refusal errorObject) {
 		return http.StatusUnauthorized, errorObject{Detail: "Unauthorized."}
 	case errors.Is(err, meeting.ErrMayNotHost), errors.Is(err, meeting.ErrNotCreator):
 		return http.StatusForbidden, errorObject{Detail: "Forbidden."}
+	case errors.Is(err, errForeignOrigin):
+		return http.StatusForbidden, errorObject{Detail: "Forbidden.", Source: &errorSource{Header: "Origin"}}
 	case errors.Is(err, meeting.ErrNotFound):
 		return http.StatusNotFound, errorObject{Detail: "Not Found."}
 	case errors.Is(err, errMethodNotAllowed):
@@ -112,6 +115,8 @@ func refuse(w http.ResponseWriter, r *http.Request, logger *slog.Logger, err err
 		logger.WarnContext(r.Context(), "refused: another join or end held the meeting for too long", "error", err)
 	case errors.Is(err, meeting.ErrWebhookNotSigned):
 		logger.WarnContext(r.Context(), "refused: a webhook that LiveKit's key did not sign", "error", err)
+	case errors.Is(err, errForeignOrigin):
+		logger.WarnContext(r.Context(), "refused: a request sent by a page of another origin", "origin", r.Header.Get("Origin"))
 	case errors.Is(err, meeting.ErrWebhookNotRead):
 		logger.ErrorContext(r.Context(), "refused: a webhook that LiveKit signed and Meet cannot read", "error", err)
 	case status == http.StatusInternalServerError:

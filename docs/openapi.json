@@ -126,7 +126,7 @@
                         }
                     },
                     "403": {
-                        "description": "The user is a member of the workspace without `host_meetings`",
+                        "description": "The user is a member of the workspace without `host_meetings`; or the request was sent by a page of another origin than the application's (`Origin` present and not `APPLICATION_ORIGIN`), with `source.header` `Origin`; the monolith is not asked",
                         "content": {
                             "application/vnd.api+json": {
                                 "schema": {
@@ -237,7 +237,7 @@
                         }
                     },
                     "503": {
-                        "description": "The monolith is down, does not answer within 2 seconds or answers something unexpected; Meet never guesses a permission",
+                        "description": "The monolith is down, does not answer within 2 seconds or answers something unexpected; Meet never guesses a permission. The answer about a member is kept 5 minutes, and a refusal 30 seconds: a member's access kept before the monolith went down still serves until it expires",
                         "content": {
                             "application/vnd.api+json": {
                                 "schema": {
@@ -365,7 +365,7 @@
                         }
                     },
                     "503": {
-                        "description": "The monolith is down, does not answer within 2 seconds or answers something unexpected; Meet never guesses a permission",
+                        "description": "The monolith is down, does not answer within 2 seconds or answers something unexpected; Meet never guesses a permission. The answer about a member is kept 5 minutes, and a refusal 30 seconds: a member's access kept before the monolith went down still serves until it expires",
                         "content": {
                             "application/vnd.api+json": {
                                 "schema": {
@@ -457,6 +457,30 @@
                             }
                         }
                     },
+                    "403": {
+                        "description": "The request was sent by a page of another origin than the application's (`Origin` present and not `APPLICATION_ORIGIN`); the monolith is not asked",
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorDocument"
+                                },
+                                "example": {
+                                    "jsonapi": {
+                                        "version": "1.1"
+                                    },
+                                    "errors": [
+                                        {
+                                            "status": "403",
+                                            "detail": "Forbidden.",
+                                            "source": {
+                                                "header": "Origin"
+                                            }
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    },
                     "404": {
                         "description": "The meeting does not exist, the id is not a UUID, or the user is not a member of the meeting's workspace or has lost `view` in it since; none is told apart from the others, also when the meeting has ended",
                         "content": {
@@ -500,7 +524,7 @@
                         }
                     },
                     "503": {
-                        "description": "The monolith is down, does not answer within 2 seconds or answers something unexpected, or LiveKit does not open the room within 2 seconds on the first join. Nothing is kept of a room that was not opened: the next join tries again. Also a join that has waited 3 seconds for another join or an end that holds the meeting",
+                        "description": "The monolith is down, does not answer within 2 seconds or answers something unexpected, on a request whose answer Meet does not keep, or LiveKit does not open the room within 2 seconds on the first join. Nothing is kept of a room that was not opened: the next join tries again. Also a join that has waited 3 seconds for another join or an end that holds the meeting",
                         "content": {
                             "application/vnd.api+json": {
                                 "schema": {
@@ -565,7 +589,7 @@
                         }
                     },
                     "403": {
-                        "description": "A member of the meeting's workspace who did not start the meeting, also when it has ended",
+                        "description": "A member of the meeting's workspace who did not start the meeting, also when it has ended; or the request was sent by a page of another origin than the application's (`Origin` present and not `APPLICATION_ORIGIN`), with `source.header` `Origin`; the monolith is not asked",
                         "content": {
                             "application/vnd.api+json": {
                                 "schema": {
@@ -628,7 +652,7 @@
                         }
                     },
                     "503": {
-                        "description": "The monolith is down, does not answer within 2 seconds or answers something unexpected, or LiveKit does not close the room within 2 seconds. The meeting stays open and the creator may ask again. Also an end that has waited 3 seconds for a join that is opening the room",
+                        "description": "The monolith is down, does not answer within 2 seconds or answers something unexpected, on a request whose answer Meet does not keep, or LiveKit does not close the room within 2 seconds. The meeting stays open and the creator may ask again. Also an end that has waited 3 seconds for a join that is opening the room",
                         "content": {
                             "application/vnd.api+json": {
                                 "schema": {

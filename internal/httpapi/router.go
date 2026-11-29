@@ -21,21 +21,23 @@ func NewRouter(
 	reader *meeting.Reader,
 	joiner *meeting.Joiner,
 	ender *meeting.Ender,
+	applicationOrigin string,
 	logger *slog.Logger,
 ) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("GET /health", health(db, logger))
 
 	api := &meetings{tokens: tokens, starter: starter, reader: reader, joiner: joiner, ender: ender, logger: logger}
-	mux.Handle("POST "+meetingsPath, api.asUser(api.start))
+	fromApplication := sentFrom(applicationOrigin, logger)
+	mux.Handle("POST "+meetingsPath, fromApplication(api.asUser(api.start)))
 	mux.Handle("GET "+meetingsPath+"/{id}", api.asUser(api.read))
-	mux.Handle("POST "+meetingsPath+"/{id}/join", api.asUser(api.join))
-	mux.Handle("POST "+meetingsPath+"/{id}/end", api.asUser(api.end))
+	mux.Handle("POST "+meetingsPath+"/{id}/join", fromApplication(api.asUser(api.join)))
+	mux.Handle("POST "+meetingsPath+"/{id}/end", fromApplication(api.asUser(api.end)))
 	mux.Handle(meetingsPath, api.taking(http.MethodPost))
 	mux.Handle(meetingsPath+"/{id}", api.taking(http.MethodGet))
 	mux.Handle(meetingsPath+"/{id}/join", api.taking(http.MethodPost))
 	mux.Handle(meetingsPath+"/{id}/end", api.taking(http.MethodPost))
-	// LiveKit calls this one, with no cookie: its signature is what lets it in.
+	// LiveKit calls this one, with no cookie and no browser: its signature is what lets it in.
 	mux.HandleFunc("POST "+liveKitWebhookPath, api.liveKitWebhook)
 	// Whatever else is asked under /api/ gets the API's own 404, not the mux's plain text.
 	mux.HandleFunc("/api/", api.notFound)

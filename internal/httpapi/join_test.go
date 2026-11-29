@@ -94,28 +94,33 @@ func TestJoinsAtOnceOnAMeetingWithoutARoomOpenOneRoom(t *testing.T) {
 	s.monolith.memberHas(workspaceID, owner, ownersPermissions, limitsOfTeam)
 	id := s.idOfMeetingStartedByOwner(t, workspaceID)
 
-	const joinsAtOnce = 6
+	// Members of their own, so that each join asks the monolith instead of finding the
+	// answer Meet keeps.
+	joiners := []meeting.UserID{101, 102, 103, 104, 105, 106}
+	for _, joiner := range joiners {
+		s.monolith.memberHas(workspaceID, joiner, viewersPermissions, noLimits)
+	}
 	askedBeforeTheJoins := s.monolith.timesAsked()
 	// The room stays half opened until every join has been let through by the monolith
 	// and is on its way to open a room of its own.
 	s.liveKit.whileOpening = func() {
-		for s.monolith.timesAsked() < askedBeforeTheJoins+joinsAtOnce {
+		for s.monolith.timesAsked() < askedBeforeTheJoins+len(joiners) {
 			runtime.Gosched()
 		}
 	}
 
 	var (
 		joins   sync.WaitGroup
-		answers = make([]answer, joinsAtOnce)
+		answers = make([]answer, len(joiners))
 	)
-	token := s.tokenOf(t, owner)
-	for i := range joinsAtOnce {
+	for i, joiner := range joiners {
+		token := s.tokenOf(t, joiner)
 		joins.Go(func() { answers[i] = s.joinMeeting(t, token, id) })
 	}
 	joins.Wait()
 
-	for _, got := range answers {
-		assertAnswer(t, got, http.StatusOK, roomDocument(id, owner))
+	for i, got := range answers {
+		assertAnswer(t, got, http.StatusOK, roomDocument(id, joiners[i]))
 	}
 	if rooms := s.liveKit.roomsOpened(); len(rooms) != 1 {
 		t.Errorf("%d rooms were opened, want one", len(rooms))
@@ -174,6 +179,7 @@ func TestJoiningAMeetingAnswers404OutsideTheUsersReach(t *testing.T) {
 			s.monolith.memberHas(workspaceID, owner, ownersPermissions, noLimits)
 			id := s.idOfMeetingStartedByOwner(t, workspaceID)
 			s.monolith.memberHas(workspaceID, c.joiner, c.permissions, noLimits)
+			s.letKeptAnswersExpire()
 			if c.ended {
 				s.markEndedInTheDatabase(t, id)
 			}
@@ -187,7 +193,7 @@ func TestJoiningAMeetingAnswers404OutsideTheUsersReach(t *testing.T) {
 		})
 	}
 
-	t.Run("a member who lost view since joining, asked again at every join", func(t *testing.T) {
+	t.Run("a member who lost view since joining, once the answer Meet keeps expires", func(t *testing.T) {
 		t.Parallel()
 		s := newStand(t)
 		workspaceID := newWorkspaceID()
@@ -199,6 +205,7 @@ func TestJoiningAMeetingAnswers404OutsideTheUsersReach(t *testing.T) {
 		}
 		asked := s.monolith.timesAsked()
 		s.monolith.memberHas(workspaceID, viewer, `[]`, noLimits)
+		s.letKeptAnswersExpire()
 
 		got := s.joinMeeting(t, s.tokenOf(t, viewer), id)
 
@@ -250,6 +257,7 @@ func TestJoiningAMeetingAnswers503WhenTheMonolithDoesNotSay(t *testing.T) {
 			s.monolith.memberHas(workspaceID, owner, ownersPermissions, noLimits)
 			id := s.idOfMeetingStartedByOwner(t, workspaceID)
 			s.monolith.answersEveryCallWith(failure)
+			s.letKeptAnswersExpire()
 
 			got := s.joinMeeting(t, s.tokenOf(t, owner), id)
 

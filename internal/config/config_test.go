@@ -35,6 +35,7 @@ func complete(t *testing.T, changed map[string]string) map[string]string {
 		"LIVEKIT_PUBLIC_URL":      "wss://livekit.example.com",
 		"LIVEKIT_API_KEY":         "meet-api-key-for-tests",
 		"LIVEKIT_API_SECRET":      "meet-api-secret-for-tests",
+		"APPLICATION_ORIGIN":      "https://app.example.com",
 	}
 	maps.Copy(env, changed)
 	return env
@@ -94,6 +95,34 @@ func TestFromEnvReadsEveryVariable(t *testing.T) {
 	if cfg.LiveKitAPIKey != "meet-api-key-for-tests" || cfg.LiveKitAPISecret != "meet-api-secret-for-tests" {
 		t.Errorf("got LiveKit's key %q and a secret that is not the one in the environment, or neither", cfg.LiveKitAPIKey)
 	}
+	if cfg.ApplicationOrigin != "https://app.example.com" {
+		t.Errorf("got ApplicationOrigin %q, want https://app.example.com", cfg.ApplicationOrigin)
+	}
+}
+
+func TestFromEnvTakesTheApplicationsOriginAsABrowserWritesIt(t *testing.T) {
+	cases := map[string]struct {
+		value string
+		want  string
+	}{
+		"with a port":       {"http://localhost:8080", "http://localhost:8080"},
+		"in capitals":       {"HTTPS://App.Example.COM", "https://app.example.com"},
+		"with a bare slash": {"https://app.example.com/", "https://app.example.com"},
+		"with https's port": {"https://app.example.com:443", "https://app.example.com"},
+		"with http's port":  {"http://localhost:80", "http://localhost"},
+		"with https on 80":  {"https://app.example.com:80", "https://app.example.com:80"},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			cfg, err := config.FromEnv(lookupIn(complete(t, map[string]string{"APPLICATION_ORIGIN": tc.value})))
+			if err != nil {
+				t.Fatalf("FromEnv: %v", err)
+			}
+			if cfg.ApplicationOrigin != tc.want {
+				t.Errorf("got ApplicationOrigin %q, want %q", cfg.ApplicationOrigin, tc.want)
+			}
+		})
+	}
 }
 
 func TestFromEnvRefusesAValueThatIsNotWhatItsVariableHolds(t *testing.T) {
@@ -120,6 +149,11 @@ func TestFromEnvRefusesAValueThatIsNotWhatItsVariableHolds(t *testing.T) {
 		"a public LiveKit URL without a host":  {"LIVEKIT_PUBLIC_URL", "wss://"},
 		"a public LiveKit URL not a websocket": {"LIVEKIT_PUBLIC_URL", "https://livekit.example.com"},
 		"a public LiveKit URL with a query":    {"LIVEKIT_PUBLIC_URL", "wss://livekit.example.com?access_token=meet-api-secret-for-tests"},
+		"an origin without a scheme":           {"APPLICATION_ORIGIN", "app.example.com"},
+		"an origin of another scheme":          {"APPLICATION_ORIGIN", "ws://app.example.com"},
+		"an origin with a path":                {"APPLICATION_ORIGIN", "https://app.example.com/meetings"},
+		"an origin with a query":               {"APPLICATION_ORIGIN", "https://app.example.com?from=meet"},
+		"an origin that is a pattern":          {"APPLICATION_ORIGIN", "https://*.example.com"},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -180,6 +214,15 @@ func TestFromEnvRefusesAMissingVariableByName(t *testing.T) {
 				"MONOLITH_URL": "http://nginx", "MONOLITH_SERVICE_TOKEN": "meet-service-token-for-tests",
 			},
 			want: "missing required environment variables: LIVEKIT_URL, LIVEKIT_PUBLIC_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET",
+		},
+		"the application's origin": {
+			env: map[string]string{
+				"LISTEN_ADDR": ":8080", "DATABASE_URL": "postgres://meet@db/meet", "ACCESS_TOKEN_PUBLIC_KEY": "a key",
+				"MONOLITH_URL": "http://nginx", "MONOLITH_SERVICE_TOKEN": "meet-service-token-for-tests",
+				"LIVEKIT_URL": "http://livekit:7880", "LIVEKIT_PUBLIC_URL": "wss://livekit.example.com",
+				"LIVEKIT_API_KEY": "meet-api-key-for-tests", "LIVEKIT_API_SECRET": "meet-api-secret-for-tests",
+			},
+			want: "missing required environment variables: APPLICATION_ORIGIN",
 		},
 	}
 
