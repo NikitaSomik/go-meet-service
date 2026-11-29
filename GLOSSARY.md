@@ -64,8 +64,13 @@ _Avoid_: backend, main app, core, API (for the monolith)
 
 **Access**:
 The monolith's answer about one member in one workspace: their permissions and the plan's
-limits for a meeting.
+limits for a meeting. Meet keeps it for minutes and forgets it on the monolith's signal.
 _Avoid_: authorisation, rights
+
+**Signal (to forget)**:
+A message from the monolith that a member's access, or a token, changed; it carries no
+permissions, and Meet only forgets what it keeps.
+_Avoid_: event (for this message), invalidation, sync
 
 **Access token**:
 The monolith's signed token in the `access_token` cookie, which names the user by id.

@@ -49,6 +49,8 @@ flowchart LR
   by its creator, it asks the monolith what the member may do and what the plan allows,
   and refuses when the monolith does not answer
   ([0036](https://github.com/NikitaSomik/symfony-todo-app/blob/main/docs/adr/0036-meet-asks-the-monolith-for-permissions-and-limits.md)).
+  It keeps the answer in memory for minutes and forgets it when the monolith signals a
+  change of the member's access ([0004](docs/adr/0004-meet-keeps-a-members-access-in-memory-and-forgets-it-on-a-signal.md)).
 
 ## What is here now
 
