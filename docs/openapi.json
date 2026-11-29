@@ -264,7 +264,7 @@
             "get": {
                 "operationId": "readMeeting",
                 "summary": "Read a meeting",
-                "description": "Takes `view` in the meeting's workspace, asked of the monolith at every read.",
+                "description": "Takes `view` in the meeting's workspace, as the monolith answers it; Meet keeps that answer for 5 minutes, so a member who loses `view` may still read the meeting until it expires.",
                 "parameters": [
                     {
                         "name": "id",
@@ -392,7 +392,7 @@
             "post": {
                 "operationId": "joinMeeting",
                 "summary": "Join a meeting",
-                "description": "Takes `view` in the meeting's workspace, asked of the monolith at every join, and no request body. The first join opens the meeting's room in LiveKit, with the limit of participants fixed when the meeting started; joins at once open one room. The browser then connects to LiveKit itself, at `attributes.url` with `attributes.token`. The token is the user's for this room only and is good for ten minutes, which is the time to connect, not the time to stay.",
+                "description": "Takes `view` in the meeting's workspace, as the monolith answers it, and no request body; Meet keeps that answer for 5 minutes, so a member who loses `view` may still join until it expires. The first join opens the meeting's room in LiveKit, with the limit of participants fixed when the meeting started; joins at once open one room. The browser then connects to LiveKit itself, at `attributes.url` with `attributes.token`. The token is the user's for this room only and is good for ten minutes, which is the time to connect, not the time to stay.",
                 "parameters": [
                     {
                         "name": "id",
