@@ -7,8 +7,10 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"net/netip"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -134,15 +136,23 @@ func webOrigin(text string) (string, error) {
 	if (parsed.Path != "" && parsed.Path != "/") || !isHostOfAnOrigin(parsed.Host) {
 		return "", errors.New("must be " + mustBe)
 	}
-	scheme, host := strings.ToLower(parsed.Scheme), strings.ToLower(parsed.Host)
-	defaultPort := map[string]string{"http": "80", "https": "443"}[scheme]
-	if parsed.Port() == defaultPort {
-		host = strings.ToLower(parsed.Hostname())
-		if strings.Contains(host, ":") {
-			host = "[" + host + "]"
-		}
+	scheme := strings.ToLower(parsed.Scheme)
+	host := strings.ToLower(parsed.Hostname())
+	if address, err := netip.ParseAddr(host); err == nil && address.Is6() {
+		host = "[" + address.String() + "]"
 	}
-	return scheme + "://" + host, nil
+	if parsed.Port() == "" {
+		return scheme + "://" + host, nil
+	}
+	port, err := strconv.ParseUint(parsed.Port(), 10, 16)
+	if err != nil {
+		return "", errors.New("must be " + mustBe)
+	}
+	defaultPort := map[string]uint64{"http": 80, "https": 443}[scheme]
+	if port == defaultPort {
+		return scheme + "://" + host, nil
+	}
+	return scheme + "://" + host + ":" + strconv.FormatUint(port, 10), nil
 }
 
 // isHostOfAnOrigin refuses a pattern such as *.example.com, which no browser sends.

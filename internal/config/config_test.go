@@ -111,6 +111,9 @@ func TestFromEnvTakesTheApplicationsOriginAsABrowserWritesIt(t *testing.T) {
 		"with https's port": {"https://app.example.com:443", "https://app.example.com"},
 		"with http's port":  {"http://localhost:80", "http://localhost"},
 		"with https on 80":  {"https://app.example.com:80", "https://app.example.com:80"},
+		"with a port written with a leading zero": {"https://app.example.com:0443", "https://app.example.com"},
+		"with another port with a leading zero":   {"http://localhost:08080", "http://localhost:8080"},
+		"an IPv6 address written out":             {"http://[0:0:0:0:0:0:0:1]:8080", "http://[::1]:8080"},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -154,6 +157,7 @@ func TestFromEnvRefusesAValueThatIsNotWhatItsVariableHolds(t *testing.T) {
 		"an origin with a path":                {"APPLICATION_ORIGIN", "https://app.example.com/meetings"},
 		"an origin with a query":               {"APPLICATION_ORIGIN", "https://app.example.com?from=meet"},
 		"an origin that is a pattern":          {"APPLICATION_ORIGIN", "https://*.example.com"},
+		"an origin with a port out of range":   {"APPLICATION_ORIGIN", "https://app.example.com:65536"},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
