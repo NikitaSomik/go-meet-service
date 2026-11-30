@@ -107,7 +107,7 @@ stops Meet at start with a message that names it:
 | `LISTEN_ADDR` | The address Meet listens on, such as `:8080` |
 | `DATABASE_URL` | Meet's PostgreSQL database, `postgres://user:password@host:5432/meet` |
 | `ACCESS_TOKEN_PUBLIC_KEY` | The monolith's public key for access tokens: the key itself in PEM, not a path to it |
-| `MONOLITH_URL` | Where Meet reaches the monolith's internal endpoints, such as `http://nginx:8080` |
+| `MONOLITH_URL` | Where Meet reaches the monolith's internal endpoints, such as `http://nginx:8080`. The service token and the member's access token cross this hop, so plain `http` only on a private network that nothing but Meet and the monolith reaches; `https` anywhere else |
 | `MONOLITH_SERVICE_TOKEN` | What Meet presents there; the monolith holds the same value as `MEET_SERVICE_TOKEN` |
 | `LIVEKIT_URL` | Where Meet reaches LiveKit's API, such as `http://livekit:7880` |
 | `LIVEKIT_PUBLIC_URL` | Where a browser reaches LiveKit, which a member who joins is told, such as `wss://livekit.example.com` |
