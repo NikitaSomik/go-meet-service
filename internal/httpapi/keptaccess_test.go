@@ -2,6 +2,7 @@ package httpapi_test
 
 import (
 	"net/http"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -158,5 +159,25 @@ func TestATokenTheMonolithRefusesIsAnswered404ForAMeetingThatDoesNotExistWithout
 	}
 	if asked := s.monolith.timesAsked(); asked != 0 {
 		t.Errorf("the monolith was asked %d times, want never", asked)
+	}
+}
+
+func TestATokenWithoutAnIDIsRefusedByTheMonolithAndAnswered401(t *testing.T) {
+	t.Parallel()
+	s := newStand(t)
+	workspaceID := newWorkspaceID()
+	s.monolith.memberHas(workspaceID, owner, ownersPermissions, noLimits)
+	now := s.clock.Now()
+	withoutAnID := signRS256(t, s.signingKey, map[string]any{
+		"sub": strconv.FormatInt(int64(owner), 10),
+		"iat": now.Unix(),
+		"exp": now.Add(15 * time.Minute).Unix(),
+	})
+
+	got := s.startMeeting(t, withoutAnID, `{"workspace_id": "`+workspaceID+`"}`)
+
+	assertAnswer(t, got, http.StatusUnauthorized, errorDocument("401", "Unauthorized."))
+	if asked := s.monolith.timesAsked(); asked != 1 {
+		t.Errorf("the monolith was asked %d times, want once", asked)
 	}
 }

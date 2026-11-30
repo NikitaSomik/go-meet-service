@@ -180,6 +180,7 @@ func (s *stand) tokenOf(t *testing.T, userID meeting.UserID) string {
 	now := s.clock.Now()
 	return signRS256(t, s.signingKey, map[string]any{
 		"sub": strconv.FormatInt(int64(userID), 10),
+		"jti": "the-first-device",
 		"iat": now.Unix(),
 		"exp": now.Add(15 * time.Minute).Unix(),
 	})
@@ -371,8 +372,9 @@ func errorDocument(status, detail string) string {
 }
 
 // fakeMonolith plays the monolith's internal endpoint: it takes the user from the member's
-// access token, as the monolith does, and until told otherwise answers that the user is not
-// a member of the workspace. It reads the token without verifying it: Meet has.
+// access token, as the monolith does, refuses a token without `jti`, which a logout could not
+// block, and until told otherwise answers that the user is not a member of the workspace. It
+// reads the token without verifying it: Meet has.
 type fakeMonolith struct {
 	server *httptest.Server
 
@@ -416,7 +418,7 @@ func newFakeMonolith(t *testing.T) *fakeMonolith {
 
 func (f *fakeMonolith) answerMeetingAccess(w http.ResponseWriter, r *http.Request) {
 	token := r.Header.Get("Member-Access-Token")
-	userID, isAUser := userNamedBy(token)
+	userID, isAUser := userOfALoggableToken(token)
 
 	f.mu.Lock()
 	handler, known := f.answers[memberIn{workspaceID: r.PathValue("id"), userID: userID}]
@@ -433,8 +435,8 @@ func (f *fakeMonolith) answerMeetingAccess(w http.ResponseWriter, r *http.Reques
 	handler(w, r)
 }
 
-// userNamedBy reads the user from the token's claims.
-func userNamedBy(token string) (meeting.UserID, bool) {
+// userOfALoggableToken reads the user from the claims of a token that has a `jti`.
+func userOfALoggableToken(token string) (meeting.UserID, bool) {
 	segments := strings.Split(token, ".")
 	if len(segments) != 3 {
 		return 0, false
@@ -445,8 +447,9 @@ func userNamedBy(token string) (meeting.UserID, bool) {
 	}
 	var claims struct {
 		Sub string `json:"sub"`
+		JTI string `json:"jti"`
 	}
-	if err := json.Unmarshal(payload, &claims); err != nil {
+	if err := json.Unmarshal(payload, &claims); err != nil || claims.JTI == "" {
 		return 0, false
 	}
 	userID, err := strconv.ParseInt(claims.Sub, 10, 64)
