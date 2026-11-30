@@ -91,7 +91,7 @@ with a JSON:API error document:
 
 | Status | When |
 |---|---|
-| `401` | No `access_token` cookie, or a token that is expired, forged or not signed with RS256, or one the monolith refuses, such as a token logged out. For a webhook: one that LiveKit's key did not sign |
+| `401` | No `access_token` cookie, or a token that is expired, forged or not signed with RS256, or one the monolith refuses, such as a token logged out; such a token gets `404` for a meeting that does not exist, which Meet looks for before it asks the monolith. For a webhook: one that LiveKit's key did not sign |
 | `403` | A member without `host_meetings` starts a meeting, or a member ends a meeting someone else started. Or a start, join or end sent by a page of another origin: its `Origin` header is present and is not `APPLICATION_ORIGIN`; the error names the header in `source.header`, and the monolith is not asked |
 | `404` | The workspace or the meeting does not exist, or the user is not a member of it; the two are not told apart |
 | `405` | A path of the API asked with a method it does not take; `Allow` names the one it takes |

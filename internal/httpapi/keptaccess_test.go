@@ -136,3 +136,27 @@ func TestATokenTheMonolithRefusesIsAnswered401AndAskedForAgain(t *testing.T) {
 		})
 	}
 }
+
+// A meeting is looked for before the monolith is asked, so a refused token is told 404 for a
+// meeting that does not exist and 401 for one that does. Accepted: the holder needs a token
+// the monolith signed and that has not expired, and meeting ids are UUIDv7.
+func TestATokenTheMonolithRefusesIsAnswered404ForAMeetingThatDoesNotExistWithoutAsking(t *testing.T) {
+	t.Parallel()
+	s := newStand(t)
+	loggedOut := s.tokenOf(t, owner)
+	s.monolith.refuses(loggedOut)
+	noMeetingsID := "019a7c2e-5b1d-7c3a-9f4e-2a6b8c0d1e2f"
+
+	for name, got := range map[string]answer{
+		"a read": s.readMeeting(t, loggedOut, noMeetingsID),
+		"a join": s.joinMeeting(t, loggedOut, noMeetingsID),
+		"an end": s.endMeeting(t, loggedOut, noMeetingsID),
+	} {
+		if got.status != http.StatusNotFound {
+			t.Errorf("%s: got %d %s, want 404", name, got.status, got.body)
+		}
+	}
+	if asked := s.monolith.timesAsked(); asked != 0 {
+		t.Errorf("the monolith was asked %d times, want never", asked)
+	}
+}
