@@ -49,6 +49,10 @@ flowchart LR
   by its creator, it asks the monolith what the member may do and what the plan allows,
   and refuses when the monolith does not answer
   ([0036](https://github.com/NikitaSomik/symfony-todo-app/blob/main/docs/adr/0036-meet-asks-the-monolith-for-permissions-and-limits.md)).
+  It asks `GET /internal/v1/workspaces/{id}/meeting-access` with its service token in
+  `Authorization` and the member's access token in `Member-Access-Token`, so that the
+  monolith takes the user from the token and refuses one logged out
+  ([0045](https://github.com/NikitaSomik/symfony-todo-app/blob/main/docs/adr/0045-the-meeting-access-endpoint-is-asked-with-the-members-access-token.md)).
   It keeps the answer in memory for minutes and forgets it when the monolith signals a
   change of the member's access ([0004](docs/adr/0004-meet-keeps-a-members-access-in-memory-and-forgets-it-on-a-signal.md)).
 
@@ -66,11 +70,13 @@ it, when its minutes are up, or when everyone has left.
 | `POST /internal/v1/livekit/webhook` | Takes LiveKit's webhooks, by their signature and without a cookie: a signed `room_finished` ends the meeting of that room, anything else signed changes nothing, all `200`; one that is signed and cannot be read is `400`. Outside `/api`, so not reachable through nginx |
 | `GET /health` | `200` when the database answers, `503` when it does not |
 
-Meet keeps the monolith's answer about a member in a workspace in memory: 5 minutes when
-the member may do something, 30 seconds when the user is not a member or the workspace does
-not exist. Requests that miss the same member at the same moment wait for one call to the
-monolith. An answer the monolith did not give is not kept, and an answer kept before the
-monolith went down serves until it expires. So a member removed in the monolith keeps their
+Meet keeps the monolith's answer about a member's access token in a workspace in memory: 5
+minutes when the member may do something, 30 seconds when the user is not a member or the
+workspace does not exist, and never past the token's expiry. A second device of the member
+has a token of its own and gets an answer of its own. Requests that miss the same token at
+the same moment wait for one call to the monolith. An answer the monolith did not give, or
+a token it refused, is not kept, and an answer kept before the monolith went down serves
+until it expires. So a member removed in the monolith, or a token logged out, keeps its
 access in Meet for up to 5 minutes. Expired answers are swept once a minute.
 
 A meeting with a limit of minutes is ended by Meet when they are up, counted from its
@@ -85,13 +91,13 @@ with a JSON:API error document:
 
 | Status | When |
 |---|---|
-| `401` | No `access_token` cookie, or a token that is expired, forged or not signed with RS256. For a webhook: one that LiveKit's key did not sign |
+| `401` | No `access_token` cookie, or a token that is expired, forged or not signed with RS256, or one the monolith refuses, such as a token logged out. For a webhook: one that LiveKit's key did not sign |
 | `403` | A member without `host_meetings` starts a meeting, or a member ends a meeting someone else started. Or a start, join or end sent by a page of another origin: its `Origin` header is present and is not `APPLICATION_ORIGIN`; the error names the header in `source.header`, and the monolith is not asked |
 | `404` | The workspace or the meeting does not exist, or the user is not a member of it; the two are not told apart |
 | `405` | A path of the API asked with a method it does not take; `Allow` names the one it takes |
 | `409` | A member joins a meeting that has ended, or its creator ends it again |
 | `422` | `workspace_id` is missing, empty or not a UUID |
-| `503` | The monolith is down, slow (2 seconds) or answers something unexpected, when Meet keeps no answer about the member: Meet never guesses a permission. Or LiveKit does not open the room of a first join, or close the room of an end, within 2 seconds: the meeting stays as it was and the request may be sent again. Or a join or an end has waited 3 seconds for another one that holds the meeting |
+| `503` | The monolith is down, slow (2 seconds) or answers something unexpected, such as a refusal of Meet's own service token, when Meet keeps no answer about the member: Meet never guesses a permission. Or LiveKit does not open the room of a first join, or close the room of an end, within 2 seconds: the meeting stays as it was and the request may be sent again. Or a join or an end has waited 3 seconds for another one that holds the meeting |
 
 Meet is configured by environment variables only. Each is required, and a missing one
 stops Meet at start with a message that names it:
