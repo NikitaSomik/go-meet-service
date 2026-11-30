@@ -2,7 +2,7 @@
 
 - Status: proposed
 - Date: YYYY-MM-DD — when the decision reached `main`, taken from git history
-- Implemented in: #PR
+- Implemented in: #10 (step 1)
 
 ## Context
 
