@@ -49,7 +49,7 @@ func NewAccess(monolithURL *url.URL, serviceToken string, answersWithin time.Dur
 // that does not exist: the monolith's route takes only UUIDv7 and says 404 to the rest,
 // which would read as the monolith failing.
 func (a *Access) OfMember(ctx context.Context, workspaceID uuid.UUID, userID meeting.UserID) (meeting.MemberAccess, error) {
-	if !isUUIDv7(workspaceID) {
+	if !CanBeAWorkspace(workspaceID) {
 		return meeting.MemberAccess{}, nil
 	}
 
@@ -66,9 +66,9 @@ func (a *Access) OfMember(ctx context.Context, workspaceID uuid.UUID, userID mee
 	return access, nil
 }
 
-// isUUIDv7 holds for what the monolith's route requirement holds for: version 7 of the
+// CanBeAWorkspace holds for what the monolith's route requirement holds for: version 7 of the
 // RFC 9562 variant.
-func isUUIDv7(id uuid.UUID) bool {
+func CanBeAWorkspace(id uuid.UUID) bool {
 	const (
 		version7       = 0x7
 		rfc9562Variant = 0b10

@@ -24,6 +24,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/nikitasomik/go-meet-service/internal/accesscache"
 	"github.com/nikitasomik/go-meet-service/internal/accesstoken"
 	"github.com/nikitasomik/go-meet-service/internal/httpapi"
 	"github.com/nikitasomik/go-meet-service/internal/livekit"
@@ -42,6 +43,8 @@ const (
 	// Long enough for a join or an end that is expected to get its meeting, under the race
 	// detector; the stand of a room that opens slowly takes a shorter one.
 	meetingIsWaitedForAtMost = 5 * time.Second
+
+	applicationOrigin = "https://app.example.com"
 
 	liveKitsAPIKey    = "meet-api-key-for-tests"
 	liveKitsAPISecret = "meet-api-secret-for-tests-of-32-bytes"
@@ -71,9 +74,9 @@ func (c *clock) passes(d time.Duration) {
 	c.now = c.now.Add(d)
 }
 
-// stand is Meet as it runs: the real router, PostgreSQL, client of the monolith and reader
-// of LiveKit's webhooks, with the monolith played by a fake HTTP server, LiveKit's rooms by
-// a fake behind Meet's port, and access tokens signed by the test's key.
+// stand is Meet as it runs: the real router, PostgreSQL, client of the monolith behind its
+// cache and reader of LiveKit's webhooks, with the monolith played by a fake HTTP server,
+// LiveKit's rooms by a fake behind Meet's port, and access tokens signed by the test's key.
 type stand struct {
 	url        string
 	client     *http.Client
@@ -133,7 +136,7 @@ func newStandStartingAt(t *testing.T, now time.Time, answersWithin, meetingIsWai
 	if err != nil {
 		t.Fatalf("the monolith's URL: %v", err)
 	}
-	access := monolith.NewAccess(monolithURL, serviceToken, answersWithin)
+	access := accesscache.New(monolith.NewAccess(monolithURL, serviceToken, answersWithin), clock.Now)
 	meetings := postgres.NewMeetings(pool, meetingIsWaitedForAtMost)
 	liveKit := &fakeLiveKit{}
 	reader := meeting.NewReader(access, meetings)
@@ -147,6 +150,7 @@ func newStandStartingAt(t *testing.T, now time.Time, answersWithin, meetingIsWai
 		reader,
 		meeting.NewJoiner(reader, meetings, liveKit, slog.New(slog.DiscardHandler)),
 		ender,
+		applicationOrigin,
 		slog.New(slog.DiscardHandler),
 	))
 	t.Cleanup(server.Close)
@@ -255,6 +259,12 @@ func (s *stand) do(t *testing.T, c call) answer {
 		header:      response.Header,
 		body:        string(body),
 	}
+}
+
+// letKeptAnswersExpire moves the stand's time past the longest Meet keeps an answer of the
+// monolith, so that the next request asks the monolith again.
+func (s *stand) letKeptAnswersExpire() {
+	s.clock.passes(5 * time.Minute)
 }
 
 func (s *stand) startMeeting(t *testing.T, accessToken, body string) answer {

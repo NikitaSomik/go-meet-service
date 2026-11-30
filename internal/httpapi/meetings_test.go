@@ -456,6 +456,7 @@ func TestReadingAMeetingAnswers404OutsideTheUsersReach(t *testing.T) {
 		s.monolith.memberHas(workspaceID, owner, ownersPermissions, noLimits)
 		id := s.idOfMeetingStartedByOwner(t, workspaceID)
 		s.monolith.memberHas(workspaceID, owner, `[]`, noLimits)
+		s.letKeptAnswersExpire()
 
 		got := s.readMeeting(t, s.tokenOf(t, owner), id)
 
@@ -504,6 +505,7 @@ func TestReadingAMeetingAnswers503WhenTheMonolithDoesNotSay(t *testing.T) {
 			s.monolith.memberHas(workspaceID, owner, ownersPermissions, noLimits)
 			id := s.idOfMeetingStartedByOwner(t, workspaceID)
 			s.monolith.answersEveryCallWith(failure)
+			s.letKeptAnswersExpire()
 
 			got := s.readMeeting(t, s.tokenOf(t, owner), id)
 

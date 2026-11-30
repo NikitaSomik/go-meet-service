@@ -7,8 +7,10 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"net/netip"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -27,6 +29,9 @@ type Config struct {
 	LiveKitPublicURL *url.URL
 	LiveKitAPIKey    string
 	LiveKitAPISecret string
+	// ApplicationOrigin is the origin of the pages that call Meet from a browser, as the
+	// browser writes it in the Origin header.
+	ApplicationOrigin string
 }
 
 // FromEnv takes the lookup instead of calling os.LookupEnv so that a test can give it an
@@ -41,6 +46,7 @@ func FromEnv(lookupEnv func(name string) (string, bool)) (Config, error) {
 	liveKitPublicURL := env.value("LIVEKIT_PUBLIC_URL")
 	cfg.LiveKitAPIKey = env.value("LIVEKIT_API_KEY")
 	cfg.LiveKitAPISecret = env.value("LIVEKIT_API_SECRET")
+	applicationOrigin := env.value("APPLICATION_ORIGIN")
 	if err := env.missingVariables(); err != nil {
 		return Config{}, err
 	}
@@ -57,6 +63,9 @@ func FromEnv(lookupEnv func(name string) (string, bool)) (Config, error) {
 	}
 	if cfg.LiveKitPublicURL, err = webSocketURL(liveKitPublicURL); err != nil {
 		return Config{}, fmt.Errorf("LIVEKIT_PUBLIC_URL: %w", err)
+	}
+	if cfg.ApplicationOrigin, err = webOrigin(applicationOrigin); err != nil {
+		return Config{}, fmt.Errorf("APPLICATION_ORIGIN: %w", err)
 	}
 	return cfg, nil
 }
@@ -114,6 +123,44 @@ func httpURL(text string) (*url.URL, error) {
 
 func webSocketURL(text string) (*url.URL, error) {
 	return bareURL(text, []string{"ws", "wss"}, "a ws or wss URL with a host, such as wss://livekit.example.com")
+}
+
+// webOrigin is the origin as a browser writes it in the Origin header: the scheme and the
+// host in lower case, the port only when it is not the scheme's default, nothing after them.
+func webOrigin(text string) (string, error) {
+	const mustBe = "an origin: http or https and a host, with no path, such as https://app.example.com"
+	parsed, err := bareURL(text, []string{"http", "https"}, mustBe)
+	if err != nil {
+		return "", err
+	}
+	if (parsed.Path != "" && parsed.Path != "/") || !isHostOfAnOrigin(parsed.Host) {
+		return "", errors.New("must be " + mustBe)
+	}
+	scheme := strings.ToLower(parsed.Scheme)
+	host := strings.ToLower(parsed.Hostname())
+	if address, err := netip.ParseAddr(host); err == nil && address.Is6() {
+		host = "[" + address.String() + "]"
+	}
+	if parsed.Port() == "" {
+		return scheme + "://" + host, nil
+	}
+	port, err := strconv.ParseUint(parsed.Port(), 10, 16)
+	if err != nil {
+		return "", errors.New("must be " + mustBe)
+	}
+	defaultPort := map[string]uint64{"http": 80, "https": 443}[scheme]
+	if port == defaultPort {
+		return scheme + "://" + host, nil
+	}
+	return scheme + "://" + host + ":" + strconv.FormatUint(port, 10), nil
+}
+
+// isHostOfAnOrigin refuses a pattern such as *.example.com, which no browser sends.
+func isHostOfAnOrigin(host string) bool {
+	return !strings.ContainsFunc(host, func(r rune) bool {
+		isLetterOrDigit := (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9')
+		return !isLetterOrDigit && !strings.ContainsRune(".-:[]", r)
+	})
 }
 
 // bareURL never repeats the value in its error: a URL may carry credentials. mustBe

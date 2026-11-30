@@ -15,6 +15,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/nikitasomik/go-meet-service/internal/accesscache"
 	"github.com/nikitasomik/go-meet-service/internal/accesstoken"
 	"github.com/nikitasomik/go-meet-service/internal/config"
 	"github.com/nikitasomik/go-meet-service/internal/httpapi"
@@ -44,6 +45,8 @@ const (
 	// How late a meeting may end after its minutes are up: the meetings out of time are
 	// looked for this often.
 	meetingsOutOfTimeAreEndedEvery = 10 * time.Second
+
+	expiredAccessIsSweptEvery = time.Minute
 
 	migrateCommand = "migrate"
 )
@@ -99,7 +102,13 @@ func serve(ctx context.Context, lookupEnv func(string) (string, bool), logger *s
 	}
 	defer db.Close()
 
-	access := monolith.NewAccess(cfg.MonolithURL, cfg.MonolithServiceToken, monolithAnswersWithin)
+	access := accesscache.New(monolith.NewAccess(cfg.MonolithURL, cfg.MonolithServiceToken, monolithAnswersWithin), time.Now)
+	sweepTicker := time.NewTicker(expiredAccessIsSweptEvery)
+	stopSweeping := access.StartSweeping(sweepTicker.C)
+	defer func() {
+		sweepTicker.Stop()
+		stopSweeping()
+	}()
 	meetings := postgres.NewMeetings(db, meetingIsWaitedForAtMost)
 	reader := meeting.NewReader(access, meetings)
 	liveKit := livekit.Server{
@@ -134,6 +143,7 @@ func serve(ctx context.Context, lookupEnv func(string) (string, bool), logger *s
 			reader,
 			meeting.NewJoiner(reader, meetings, rooms, logger),
 			ender,
+			cfg.ApplicationOrigin,
 			logger,
 		),
 		ReadHeaderTimeout: readHeaderWithin,

@@ -188,6 +188,7 @@ func TestEndingAMeetingAnswers404OutsideTheUsersReach(t *testing.T) {
 				t.Fatalf("join: got %d %s", got.status, got.body)
 			}
 			s.monolith.memberHas(workspaceID, c.ender, c.permissions, noLimits)
+			s.letKeptAnswersExpire()
 			if c.ended {
 				s.markEndedInTheDatabase(t, id)
 			}
@@ -200,6 +201,7 @@ func TestEndingAMeetingAnswers404OutsideTheUsersReach(t *testing.T) {
 			}
 			if !c.ended {
 				s.monolith.memberHas(workspaceID, owner, ownersPermissions, noLimits)
+				s.letKeptAnswersExpire()
 				s.assertStillOpen(t, id)
 			}
 		})
@@ -251,6 +253,7 @@ func TestEndingAMeetingAnswers503WhenTheMonolithDoesNotSay(t *testing.T) {
 				t.Fatalf("join: got %d %s", got.status, got.body)
 			}
 			s.monolith.answersEveryCallWith(failure)
+			s.letKeptAnswersExpire()
 
 			got := s.endMeeting(t, s.tokenOf(t, owner), id)
 

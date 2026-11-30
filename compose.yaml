@@ -12,6 +12,7 @@ services:
       LIVEKIT_PUBLIC_URL: ws://127.0.0.1:${LIVEKIT_HOST_PORT:-7880}
       LIVEKIT_API_KEY: devkey
       LIVEKIT_API_SECRET: secret
+      APPLICATION_ORIGIN: http://localhost
     ports:
       - "127.0.0.1:${MEET_HOST_PORT:-8081}:8080"
     depends_on:

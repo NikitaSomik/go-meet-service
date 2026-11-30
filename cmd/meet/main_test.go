@@ -59,6 +59,8 @@ func TestRunStopsAtStartWhenTheDatabaseURLIsNotOne(t *testing.T) {
 			return "meet-api-key-for-tests", true
 		case "LIVEKIT_API_SECRET":
 			return "meet-api-secret-for-tests", true
+		case "APPLICATION_ORIGIN":
+			return "http://localhost", true
 		}
 		return "", false
 	}

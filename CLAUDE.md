@@ -70,6 +70,9 @@ it). PostgreSQL and LiveKit run in Docker: `make up` first. `make help` lists th
   and asks the monolith's internal endpoint
   ([0036](https://github.com/NikitaSomik/symfony-todo-app/blob/main/docs/adr/0036-meet-asks-the-monolith-for-permissions-and-limits.md)).
   When the monolith does not answer, Meet refuses with `503`; it never guesses a permission.
+- Meet keeps a member's access in memory for minutes and forgets it on the monolith's
+  signal; it keeps no table of members, roles or plans
+  ([0004](docs/adr/0004-meet-keeps-a-members-access-in-memory-and-forgets-it-on-a-signal.md)).
 - Users and workspaces are referred to by id; Meet's database has no copy of them.
 - The API is the monolith's: JSON:API responses, plain JSON request bodies, a meeting
   outside the user's reach answers `404`, not `403`; an empty parameter is a `422`
@@ -85,8 +88,8 @@ it). PostgreSQL and LiveKit run in Docker: `make up` first. `make help` lists th
   dependency only for what it cannot do well (the PostgreSQL driver, LiveKit's SDK). A new
   dependency is agreed with Nikita before `go get`.
 - Layout: `cmd/meet` wires the service; `internal/<package>` holds the rest, one package
-  per concern (`httpapi`, `accesstoken`, `meeting`, `postgres`, `livekit`, `monolith`,
-  `config`); `migrations/` holds the SQL files. The domain package imports no adapter;
+  per concern (`httpapi`, `accesstoken`, `accesscache`, `meeting`, `postgres`, `livekit`,
+  `monolith`, `config`); `migrations/` holds the SQL files. The domain package imports no adapter;
   adapters import the domain.
 - `context.Context` is the first parameter of anything that does I/O or may block, and is
   never stored in a struct.

@@ -80,6 +80,7 @@ func getHealth(t *testing.T, databaseURL string) int {
 		reader,
 		meeting.NewJoiner(reader, meetings, liveKit, slog.New(slog.DiscardHandler)),
 		meeting.NewEnder(reader, meetings, liveKit, webhooks, now, slog.New(slog.DiscardHandler)),
+		applicationOrigin,
 		slog.New(slog.DiscardHandler),
 	))
 	t.Cleanup(server.Close)
