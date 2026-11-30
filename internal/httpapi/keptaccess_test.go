@@ -30,7 +30,7 @@ func TestJoinsOfAMemberWithinFiveMinutesAskTheMonolithOnce(t *testing.T) {
 	}
 }
 
-func TestAStartRefusedWith503IsAskedAgainAtTheNextOne(t *testing.T) {
+func TestAStartRefusedWith503AsksTheMonolithAgainAtTheNextOne(t *testing.T) {
 	t.Parallel()
 	s := newStand(t)
 	workspaceID := newWorkspaceID()
