@@ -139,6 +139,11 @@ func webOrigin(text string) (string, error) {
 	scheme := strings.ToLower(parsed.Scheme)
 	host := strings.ToLower(parsed.Hostname())
 	if address, err := netip.ParseAddr(host); err == nil && address.Is6() {
+		// Go writes the IPv4 part of a mapped address in dots, a browser in hex; no
+		// application is served from one, so it is refused instead of translated.
+		if address.Is4In6() {
+			return "", errors.New("must be " + mustBe)
+		}
 		host = "[" + address.String() + "]"
 	}
 	if parsed.Port() == "" {
