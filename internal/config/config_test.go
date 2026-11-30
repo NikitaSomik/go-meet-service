@@ -157,6 +157,7 @@ func TestFromEnvRefusesAValueThatIsNotWhatItsVariableHolds(t *testing.T) {
 		"an origin with a path":                {"APPLICATION_ORIGIN", "https://app.example.com/meetings"},
 		"an origin with a query":               {"APPLICATION_ORIGIN", "https://app.example.com?from=meet"},
 		"an origin that is a pattern":          {"APPLICATION_ORIGIN", "https://*.example.com"},
+		"an origin of an IPv4-mapped address":  {"APPLICATION_ORIGIN", "http://[::ffff:7f00:1]:8080"},
 		"an origin with a port out of range":   {"APPLICATION_ORIGIN", "https://app.example.com:65536"},
 	}
 	for name, tc := range cases {
