@@ -171,16 +171,31 @@ func newSigningKey(t *testing.T) *rsa.PrivateKey {
 	return key
 }
 
-// tokenOf is an access token as the monolith issues one for the user, good for five more
-// minutes of the stand's time.
+// tokenOf is an access token as the monolith issues one for the user, good for fifteen
+// minutes of the stand's time: longer than Meet keeps an answer. Two issued at the same
+// moment are the same token; a test that moves time and expects a kept answer keeps one.
 func (s *stand) tokenOf(t *testing.T, userID meeting.UserID) string {
 	t.Helper()
 
 	now := s.clock.Now()
 	return signRS256(t, s.signingKey, map[string]any{
 		"sub": strconv.FormatInt(int64(userID), 10),
-		"iat": now.Add(-10 * time.Minute).Unix(),
-		"exp": now.Add(5 * time.Minute).Unix(),
+		"iat": now.Unix(),
+		"exp": now.Add(15 * time.Minute).Unix(),
+	})
+}
+
+// tokenOnASecondDeviceOf is another access token of the user, issued at the same moment,
+// as a login on another device gets one.
+func (s *stand) tokenOnASecondDeviceOf(t *testing.T, userID meeting.UserID) string {
+	t.Helper()
+
+	now := s.clock.Now()
+	return signRS256(t, s.signingKey, map[string]any{
+		"sub": strconv.FormatInt(int64(userID), 10),
+		"jti": "the-second-device",
+		"iat": now.Unix(),
+		"exp": now.Add(15 * time.Minute).Unix(),
 	})
 }
 
@@ -355,41 +370,96 @@ func errorDocument(status, detail string) string {
 	return `{"jsonapi": {"version": "1.1"}, "errors": [{"status": "` + status + `", "detail": "` + detail + `"}]}`
 }
 
-// fakeMonolith plays the monolith's internal endpoint. Until told otherwise it answers
-// that the user is not a member of the workspace.
+// fakeMonolith plays the monolith's internal endpoint: it takes the user from the member's
+// access token, as the monolith does, and until told otherwise answers that the user is not
+// a member of the workspace. It reads the token without verifying it: Meet has.
 type fakeMonolith struct {
 	server *httptest.Server
 
 	mu       sync.Mutex
-	answers  map[string]http.HandlerFunc
+	answers  map[memberIn]http.HandlerFunc
+	refused  map[string]bool
 	whatever http.HandlerFunc
 	asked    int
+}
+
+type memberIn struct {
+	workspaceID string
+	userID      meeting.UserID
 }
 
 func newFakeMonolith(t *testing.T) *fakeMonolith {
 	t.Helper()
 
-	fake := &fakeMonolith{answers: map[string]http.HandlerFunc{}}
+	fake := &fakeMonolith{answers: map[memberIn]http.HandlerFunc{}, refused: map[string]bool{}}
+	endpoint := http.NewServeMux()
+	endpoint.HandleFunc("GET /internal/v1/workspaces/{id}/meeting-access", fake.answerMeetingAccess)
 	fake.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		fake.mu.Lock()
 		fake.asked++
-		handler, known := fake.answers[r.URL.Path]
-		if fake.whatever != nil {
-			handler, known = fake.whatever, true
-		}
+		whatever := fake.whatever
 		fake.mu.Unlock()
 
 		if r.Header.Get("Authorization") != "Bearer "+serviceToken {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
-		if !known {
-			handler = answering(`{"permissions": [], "limits": null}`)
+		if whatever != nil {
+			whatever(w, r)
+			return
 		}
-		handler(w, r)
+		endpoint.ServeHTTP(w, r)
 	}))
 	t.Cleanup(fake.server.Close)
 	return fake
+}
+
+func (f *fakeMonolith) answerMeetingAccess(w http.ResponseWriter, r *http.Request) {
+	token := r.Header.Get("Member-Access-Token")
+	userID, isAUser := userNamedBy(token)
+
+	f.mu.Lock()
+	handler, known := f.answers[memberIn{workspaceID: r.PathValue("id"), userID: userID}]
+	refused := f.refused[token]
+	f.mu.Unlock()
+
+	if !isAUser || refused {
+		refuseMembersToken(w)
+		return
+	}
+	if !known {
+		handler = answering(`{"permissions": [], "limits": null}`)
+	}
+	handler(w, r)
+}
+
+// userNamedBy reads the user from the token's claims.
+func userNamedBy(token string) (meeting.UserID, bool) {
+	segments := strings.Split(token, ".")
+	if len(segments) != 3 {
+		return 0, false
+	}
+	payload, err := base64.RawURLEncoding.DecodeString(segments[1])
+	if err != nil {
+		return 0, false
+	}
+	var claims struct {
+		Sub string `json:"sub"`
+	}
+	if err := json.Unmarshal(payload, &claims); err != nil {
+		return 0, false
+	}
+	userID, err := strconv.ParseInt(claims.Sub, 10, 64)
+	return meeting.UserID(userID), err == nil
+}
+
+// refuseMembersToken answers as the monolith does for a member's token logged out, expired
+// or badly signed.
+func refuseMembersToken(w http.ResponseWriter) {
+	w.Header().Set("Content-Type", "application/vnd.api+json")
+	w.WriteHeader(http.StatusUnauthorized)
+	_, _ = w.Write([]byte(`{"jsonapi": {"version": "1.1"}, "errors": [{"status": "401", "detail": "Member access token refused.",` +
+		` "code": "member_access_token_refused", "title": "Member access token refused"}]}`))
 }
 
 func answering(body string) http.HandlerFunc {
@@ -402,10 +472,16 @@ func answering(body string) http.HandlerFunc {
 // memberHas makes the fake answer that the user is a member of the workspace with these
 // permissions and limits, written as the monolith writes them.
 func (f *fakeMonolith) memberHas(workspaceID string, userID meeting.UserID, permissions, limits string) {
-	path := "/internal/v1/workspaces/" + workspaceID + "/members/" + strconv.FormatInt(int64(userID), 10) + "/meeting-access"
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.answers[path] = answering(`{"permissions": ` + permissions + `, "limits": ` + limits + `}`)
+	f.answers[memberIn{workspaceID: workspaceID, userID: userID}] = answering(`{"permissions": ` + permissions + `, "limits": ` + limits + `}`)
+}
+
+// refuses makes the fake refuse the token, as the monolith does once it is logged out.
+func (f *fakeMonolith) refuses(token string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.refused[token] = true
 }
 
 func (f *fakeMonolith) answersEveryCallWith(handler http.HandlerFunc) {

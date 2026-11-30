@@ -28,12 +28,21 @@ type member struct {
 	userID      meeting.UserID
 }
 
-func (f *fakeAccess) OfMember(_ context.Context, workspaceID uuid.UUID, userID meeting.UserID) (meeting.MemberAccess, error) {
+func (f *fakeAccess) OfMember(_ context.Context, workspaceID uuid.UUID, token meeting.AccessToken) (meeting.MemberAccess, error) {
 	f.asked++
 	if f.unknown {
 		return meeting.MemberAccess{}, meeting.ErrAccessUnknown
 	}
-	return f.ofMembers[member{workspaceID, userID}], nil
+	return f.ofMembers[member{workspaceID, token.UserID}], nil
+}
+
+// tokenOf is an access token of the user, as Meet has verified it.
+func tokenOf(userID meeting.UserID) meeting.AccessToken {
+	return meeting.AccessToken{
+		Raw:       fmt.Sprintf("eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiI%d.c2lnbmVk", userID),
+		UserID:    userID,
+		ExpiresAt: time.Date(2126, time.November, 14, 10, 15, 0, 0, time.UTC),
+	}
 }
 
 type fakeMeetings struct {

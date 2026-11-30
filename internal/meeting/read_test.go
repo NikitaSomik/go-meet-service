@@ -24,7 +24,7 @@ func TestReadGivesTheMeetingToAMemberWhoMayView(t *testing.T) {
 	}}
 	meetings := &fakeMeetings{kept: map[uuid.UUID]meeting.Meeting{kept.ID: kept}}
 
-	got, err := meeting.NewReader(access, meetings).Read(t.Context(), viewer, kept.ID)
+	got, err := meeting.NewReader(access, meetings).Read(t.Context(), tokenOf(viewer), kept.ID)
 	if err != nil {
 		t.Fatalf("Read: %v", err)
 	}
@@ -58,7 +58,7 @@ func TestReadSaysNotFoundOutsideTheUsersReach(t *testing.T) {
 			}}
 			meetings := &fakeMeetings{kept: map[uuid.UUID]meeting.Meeting{kept.ID: kept}}
 
-			_, err := meeting.NewReader(access, meetings).Read(t.Context(), c.userID, c.id)
+			_, err := meeting.NewReader(access, meetings).Read(t.Context(), tokenOf(c.userID), c.id)
 
 			if !errors.Is(err, meeting.ErrNotFound) {
 				t.Errorf("got %v, want meeting.ErrNotFound", err)
@@ -75,7 +75,7 @@ func TestReadDoesNotKnowWhileTheMonolithDoesNotSay(t *testing.T) {
 	kept := keptMeeting()
 	meetings := &fakeMeetings{kept: map[uuid.UUID]meeting.Meeting{kept.ID: kept}}
 
-	_, err := meeting.NewReader(&fakeAccess{unknown: true}, meetings).Read(t.Context(), host, kept.ID)
+	_, err := meeting.NewReader(&fakeAccess{unknown: true}, meetings).Read(t.Context(), tokenOf(host), kept.ID)
 
 	if !errors.Is(err, meeting.ErrAccessUnknown) {
 		t.Errorf("got %v, want meeting.ErrAccessUnknown", err)

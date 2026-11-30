@@ -14,17 +14,18 @@ func TestJoinsOfAMemberWithinFiveMinutesAskTheMonolithOnce(t *testing.T) {
 	s.monolith.memberHas(workspaceID, viewer, viewersPermissions, noLimits)
 	id := s.idOfMeetingStartedByOwner(t, workspaceID)
 	asked := s.monolith.timesAsked()
+	token := s.tokenOf(t, viewer)
 
 	for _, later := range []time.Duration{0, 4 * time.Minute} {
 		s.clock.passes(later)
-		assertAnswer(t, s.joinMeeting(t, s.tokenOf(t, viewer), id), http.StatusOK, roomDocument(id, viewer))
+		assertAnswer(t, s.joinMeeting(t, token, id), http.StatusOK, roomDocument(id, viewer))
 	}
 	if again := s.monolith.timesAsked() - asked; again != 1 {
 		t.Errorf("the monolith was asked %d times for two joins within five minutes, want once", again)
 	}
 
 	s.clock.passes(time.Minute)
-	assertAnswer(t, s.joinMeeting(t, s.tokenOf(t, viewer), id), http.StatusOK, roomDocument(id, viewer))
+	assertAnswer(t, s.joinMeeting(t, token, id), http.StatusOK, roomDocument(id, viewer))
 	if again := s.monolith.timesAsked() - asked; again != 2 {
 		t.Errorf("the monolith was asked %d times once five minutes passed, want twice", again)
 	}
@@ -55,14 +56,15 @@ func TestAKeptAnswerLetsAMemberJoinWhileTheMonolithIsDownUntilItExpires(t *testi
 	s := newStand(t)
 	workspaceID := newWorkspaceID()
 	s.monolith.memberHas(workspaceID, owner, ownersPermissions, noLimits)
+	token := s.tokenOf(t, owner)
 	id := s.idOfMeetingStartedByOwner(t, workspaceID)
 	s.monolith.server.Close()
 
 	s.clock.passes(4 * time.Minute)
-	assertAnswer(t, s.joinMeeting(t, s.tokenOf(t, owner), id), http.StatusOK, roomDocument(id, owner))
+	assertAnswer(t, s.joinMeeting(t, token, id), http.StatusOK, roomDocument(id, owner))
 
 	s.clock.passes(time.Minute)
-	got := s.joinMeeting(t, s.tokenOf(t, owner), id)
+	got := s.joinMeeting(t, token, id)
 	assertAnswer(t, got, http.StatusServiceUnavailable, errorDocument("503", "Service Unavailable."))
 }
 
@@ -74,17 +76,63 @@ func TestARefusalIsKeptThirtySeconds(t *testing.T) {
 	id := s.idOfMeetingStartedByOwner(t, workspaceID)
 	notFound := errorDocument("404", "Not Found.")
 	asked := s.monolith.timesAsked()
+	token := s.tokenOf(t, stranger)
 
-	assertAnswer(t, s.readMeeting(t, s.tokenOf(t, stranger), id), http.StatusNotFound, notFound)
+	assertAnswer(t, s.readMeeting(t, token, id), http.StatusNotFound, notFound)
 	s.clock.passes(29 * time.Second)
-	assertAnswer(t, s.readMeeting(t, s.tokenOf(t, stranger), id), http.StatusNotFound, notFound)
+	assertAnswer(t, s.readMeeting(t, token, id), http.StatusNotFound, notFound)
 	if again := s.monolith.timesAsked() - asked; again != 1 {
 		t.Errorf("the monolith was asked %d times within thirty seconds, want once", again)
 	}
 
 	s.clock.passes(time.Second)
-	assertAnswer(t, s.readMeeting(t, s.tokenOf(t, stranger), id), http.StatusNotFound, notFound)
+	assertAnswer(t, s.readMeeting(t, token, id), http.StatusNotFound, notFound)
 	if again := s.monolith.timesAsked() - asked; again != 2 {
 		t.Errorf("the monolith was asked %d times once thirty seconds passed, want twice", again)
+	}
+}
+
+func TestATokenTheMonolithRefusesIsAnswered401AndAskedForAgain(t *testing.T) {
+	t.Parallel()
+
+	requests := map[string]func(token, workspaceID, id string) call{
+		"a start": func(token, workspaceID, _ string) call {
+			return call{
+				method: http.MethodPost, path: "/api/v1/meetings", contentType: "application/json",
+				body: `{"workspace_id": "` + workspaceID + `"}`, accessToken: token,
+			}
+		},
+		"a read": func(token, _, id string) call {
+			return call{method: http.MethodGet, path: "/api/v1/meetings/" + id, accessToken: token}
+		},
+		"a join": func(token, _, id string) call {
+			return call{method: http.MethodPost, path: "/api/v1/meetings/" + id + "/join", accessToken: token}
+		},
+		"an end": func(token, _, id string) call {
+			return call{method: http.MethodPost, path: "/api/v1/meetings/" + id + "/end", accessToken: token}
+		},
+	}
+	for name, request := range requests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := newStand(t)
+			workspaceID := newWorkspaceID()
+			s.monolith.memberHas(workspaceID, owner, ownersPermissions, noLimits)
+			id := s.idOfMeetingStartedByOwner(t, workspaceID)
+			loggedOut := s.tokenOnASecondDeviceOf(t, owner)
+			s.monolith.refuses(loggedOut)
+			asked := s.monolith.timesAsked()
+
+			for range 2 {
+				assertAnswer(t, s.do(t, request(loggedOut, workspaceID, id)), http.StatusUnauthorized, errorDocument("401", "Unauthorized."))
+			}
+			if again := s.monolith.timesAsked() - asked; again != 2 {
+				t.Errorf("the monolith was asked %d times for two requests with a refused token, want twice", again)
+			}
+			s.assertStillOpen(t, id)
+			if opened := s.liveKit.roomsOpened(); len(opened) != 0 {
+				t.Errorf("opened %d rooms, want none", len(opened))
+			}
+		})
 	}
 }

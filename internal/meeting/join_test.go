@@ -35,7 +35,7 @@ func TestJoinOpensTheRoomOnTheFirstJoinAndLetsTheMemberIn(t *testing.T) {
 			meetings := &fakeMeetings{kept: map[uuid.UUID]meeting.Meeting{kept.ID: kept}}
 			rooms := &fakeRooms{}
 
-			entry, err := newJoiner(viewersViewOf(kept), meetings, rooms).Join(t.Context(), viewer, kept.ID)
+			entry, err := newJoiner(viewersViewOf(kept), meetings, rooms).Join(t.Context(), tokenOf(viewer), kept.ID)
 			if err != nil {
 				t.Fatalf("Join: %v", err)
 			}
@@ -66,7 +66,7 @@ func TestJoinOpensNoSecondRoomForAMeetingThatHasOne(t *testing.T) {
 	// LiveKit is not asked, so its being down does not matter.
 	rooms := &fakeRooms{down: true}
 
-	entry, err := newJoiner(viewersViewOf(kept), meetings, rooms).Join(t.Context(), viewer, kept.ID)
+	entry, err := newJoiner(viewersViewOf(kept), meetings, rooms).Join(t.Context(), tokenOf(viewer), kept.ID)
 	if err != nil {
 		t.Fatalf("Join: %v", err)
 	}
@@ -117,7 +117,7 @@ func TestJoinRefusesAndOpensNoRoom(t *testing.T) {
 			}}
 			rooms := &fakeRooms{}
 
-			entry, err := newJoiner(access, meetings, rooms).Join(t.Context(), c.userID, c.id)
+			entry, err := newJoiner(access, meetings, rooms).Join(t.Context(), tokenOf(c.userID), c.id)
 
 			if !errors.Is(err, c.want) {
 				t.Errorf("got %v, want %v", err, c.want)
@@ -144,7 +144,7 @@ func TestJoinDecidesAgainOnTheMeetingAsItIsOnceHeld(t *testing.T) {
 		}
 		rooms := &fakeRooms{}
 
-		entry, err := newJoiner(viewersViewOf(kept), meetings, rooms).Join(t.Context(), viewer, kept.ID)
+		entry, err := newJoiner(viewersViewOf(kept), meetings, rooms).Join(t.Context(), tokenOf(viewer), kept.ID)
 
 		if !errors.Is(err, meeting.ErrEnded) || entry != (meeting.RoomEntry{}) {
 			t.Errorf("got %+v, %v, want no entry and meeting.ErrEnded", entry, err)
@@ -163,7 +163,7 @@ func TestJoinDecidesAgainOnTheMeetingAsItIsOnceHeld(t *testing.T) {
 		}
 		rooms := &fakeRooms{}
 
-		entry, err := newJoiner(viewersViewOf(kept), meetings, rooms).Join(t.Context(), viewer, kept.ID)
+		entry, err := newJoiner(viewersViewOf(kept), meetings, rooms).Join(t.Context(), tokenOf(viewer), kept.ID)
 		if err != nil {
 			t.Fatalf("Join: %v", err)
 		}
@@ -184,7 +184,7 @@ func TestJoinLetsNobodyInWhileLiveKitDoesNotOpenTheRoom(t *testing.T) {
 	rooms := &fakeRooms{down: true}
 	joiner := newJoiner(viewersViewOf(kept), meetings, rooms)
 
-	entry, err := joiner.Join(t.Context(), viewer, kept.ID)
+	entry, err := joiner.Join(t.Context(), tokenOf(viewer), kept.ID)
 
 	if !errors.Is(err, meeting.ErrRoomNotOpened) || entry != (meeting.RoomEntry{}) {
 		t.Errorf("got %+v, %v, want no entry and meeting.ErrRoomNotOpened", entry, err)
@@ -194,7 +194,7 @@ func TestJoinLetsNobodyInWhileLiveKitDoesNotOpenTheRoom(t *testing.T) {
 	}
 
 	rooms.down = false
-	if _, err := joiner.Join(t.Context(), viewer, kept.ID); err != nil {
+	if _, err := joiner.Join(t.Context(), tokenOf(viewer), kept.ID); err != nil {
 		t.Fatalf("Join once LiveKit is back: %v", err)
 	}
 	if len(rooms.opened) != 1 {
@@ -205,7 +205,7 @@ func TestJoinLetsNobodyInWhileLiveKitDoesNotOpenTheRoom(t *testing.T) {
 func TestJoinFailsWhenTheMeetingCannotBeLoaded(t *testing.T) {
 	t.Parallel()
 
-	_, err := newJoiner(&fakeAccess{}, &fakeMeetings{failed: true}, &fakeRooms{}).Join(t.Context(), viewer, uuid.NewV7())
+	_, err := newJoiner(&fakeAccess{}, &fakeMeetings{failed: true}, &fakeRooms{}).Join(t.Context(), tokenOf(viewer), uuid.NewV7())
 
 	if !errors.Is(err, errStorageFailed) {
 		t.Errorf("got %v, want the storage's failure", err)

@@ -35,16 +35,17 @@ func NewVerifier(publicKey *rsa.PublicKey, now func() time.Time) *Verifier {
 	}
 }
 
-// UserOf returns the user the token names in `sub`, once its signature and expiry hold.
-func (v *Verifier) UserOf(token string) (meeting.UserID, error) {
+// Verify returns the token with the user it names in `sub` and its expiry, once its
+// signature and expiry hold.
+func (v *Verifier) Verify(token string) (meeting.AccessToken, error) {
 	var claims jwt.RegisteredClaims
 	if _, err := v.parser.ParseWithClaims(token, &claims, func(*jwt.Token) (any, error) { return v.publicKey, nil }); err != nil {
-		return 0, fmt.Errorf("%w: %w", ErrInvalid, err)
+		return meeting.AccessToken{}, fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
 
 	userID, err := strconv.ParseUint(claims.Subject, 10, 63)
 	if err != nil || userID == 0 {
-		return 0, fmt.Errorf("%w: its sub is not a user id", ErrInvalid)
+		return meeting.AccessToken{}, fmt.Errorf("%w: its sub is not a user id", ErrInvalid)
 	}
-	return meeting.UserID(userID), nil
+	return meeting.AccessToken{Raw: token, UserID: meeting.UserID(userID), ExpiresAt: claims.ExpiresAt.Time}, nil
 }

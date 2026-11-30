@@ -3,6 +3,7 @@ package meeting
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"time"
 	"uuid"
@@ -11,6 +12,10 @@ import (
 // ErrAccessUnknown says the monolith did not answer what a member may do: it was down,
 // slow, or said something Meet does not understand. Meet then refuses; it never guesses.
 var ErrAccessUnknown = errors.New("the monolith did not say what the member may do")
+
+// ErrAccessTokenRefused says the monolith refused the member's access token although Meet
+// verified it: the member logged out, or the token is not one the monolith takes.
+var ErrAccessTokenRefused = errors.New("the monolith refused the member's access token")
 
 // AccessUnknownError is an ErrAccessUnknown with what was asked and how long the monolith
 // was waited for, for whoever logs the refusal.
@@ -33,6 +38,26 @@ func (e *AccessUnknownError) Unwrap() []error {
 }
 
 type UserID int64
+
+// AccessToken is a member's access token that Meet has verified: the token as the browser
+// sent it, which the monolith is asked with, the user it names and when it expires.
+type AccessToken struct {
+	Raw       string
+	UserID    UserID
+	ExpiresAt time.Time
+}
+
+// String names the token's user and not the token, so that a token printed or logged by
+// mistake does not land where anyone who reads it could use it.
+func (t AccessToken) String() string {
+	return fmt.Sprintf("the access token of user %d", t.UserID)
+}
+
+// LogValue keeps the token out of a log as String does: a JSON handler would otherwise
+// write every field.
+func (t AccessToken) LogValue() slog.Value {
+	return slog.StringValue(t.String())
+}
 
 type Permission string
 

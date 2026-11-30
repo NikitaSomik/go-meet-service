@@ -35,7 +35,7 @@ func TestStartOpensAMeetingWithTheLimitsOfThatMoment(t *testing.T) {
 			}}
 			meetings := &fakeMeetings{}
 
-			started, err := meeting.NewStarter(access, meetings, tenOClock).Start(t.Context(), host, workspaceID)
+			started, err := meeting.NewStarter(access, meetings, tenOClock).Start(t.Context(), tokenOf(host), workspaceID)
 			if err != nil {
 				t.Fatalf("Start: %v", err)
 			}
@@ -79,7 +79,7 @@ func TestStartRefusesWhoMayNotHostAndKeepsNothing(t *testing.T) {
 			}}
 			meetings := &fakeMeetings{}
 
-			_, err := meeting.NewStarter(access, meetings, tenOClock).Start(t.Context(), c.userID, workspaceID)
+			_, err := meeting.NewStarter(access, meetings, tenOClock).Start(t.Context(), tokenOf(c.userID), workspaceID)
 
 			if !errors.Is(err, c.want) {
 				t.Errorf("got %v, want %v", err, c.want)
@@ -98,7 +98,7 @@ func TestStartFailsWhenTheMeetingCannotBeKept(t *testing.T) {
 		{workspaceID, host}: {Permissions: []meeting.Permission{meeting.PermissionHostMeetings}},
 	}}
 
-	_, err := meeting.NewStarter(access, &fakeMeetings{failed: true}, tenOClock).Start(t.Context(), host, workspaceID)
+	_, err := meeting.NewStarter(access, &fakeMeetings{failed: true}, tenOClock).Start(t.Context(), tokenOf(host), workspaceID)
 
 	if !errors.Is(err, errStorageFailed) {
 		t.Errorf("got %v, want the storage's failure", err)
