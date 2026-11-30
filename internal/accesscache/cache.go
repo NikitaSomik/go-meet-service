@@ -4,6 +4,7 @@ package accesscache
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"golang.org/x/sync/singleflight"
 
 	"github.com/nikitasomik/go-meet-service/internal/meeting"
+	"github.com/nikitasomik/go-meet-service/internal/monolith"
 )
 
 const (
@@ -60,12 +62,18 @@ func (c *Cache) OfMember(ctx context.Context, workspaceID uuid.UUID, userID meet
 	// does not end it; the monolith's adapter bounds how long it takes.
 	callCtx := context.WithoutCancel(ctx)
 	answer, err, _ := c.calls.Do(asked.String(), func() (any, error) {
+		// A call for this member may have stored its answer and left the group between
+		// this request's miss and its Do. The window is too narrow for a test to hold open
+		// without a hook in this code; looking again costs a lock.
+		if access, isKept := c.findKept(asked); isKept {
+			return access, nil
+		}
 		return c.askAndKeep(callCtx, asked)
 	})
 	if err != nil {
 		return meeting.MemberAccess{}, err
 	}
-	return answer.(meeting.MemberAccess), nil
+	return copyOf(answer.(meeting.MemberAccess)), nil
 }
 
 func (c *Cache) findKept(asked member) (meeting.MemberAccess, bool) {
@@ -75,7 +83,7 @@ func (c *Cache) findKept(asked member) (meeting.MemberAccess, bool) {
 	if !isKept || !c.now().Before(kept.until) {
 		return meeting.MemberAccess{}, false
 	}
-	return kept.access, true
+	return copyOf(kept.access), true
 }
 
 func (c *Cache) askAndKeep(ctx context.Context, asked member) (meeting.MemberAccess, error) {
@@ -84,14 +92,29 @@ func (c *Cache) askAndKeep(ctx context.Context, asked member) (meeting.MemberAcc
 		return meeting.MemberAccess{}, err
 	}
 
+	// An id the monolith cannot have is refused without a call, so keeping its refusal
+	// saves nothing and would let random ids fill the map.
+	if !access.IsOfAMember() && !monolith.CanBeAWorkspace(asked.workspaceID) {
+		return access, nil
+	}
 	lifetime := refusalIsKeptFor
 	if access.IsOfAMember() {
 		lifetime = memberAccessIsKeptFor
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.answers[asked] = keptAnswer{access: access, until: c.now().Add(lifetime)}
+	c.answers[asked] = keptAnswer{access: copyOf(access), until: c.now().Add(lifetime)}
 	return access, nil
+}
+
+// copyOf gives each request an answer of its own, so that none changes what another reads.
+func copyOf(access meeting.MemberAccess) meeting.MemberAccess {
+	copied := meeting.MemberAccess{Permissions: slices.Clone(access.Permissions)}
+	if access.Limits != nil {
+		limits := *access.Limits
+		copied.Limits = &limits
+	}
+	return copied
 }
 
 // StartSweeping removes the expired answers at every tick, in a goroutine of its own, until

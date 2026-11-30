@@ -223,6 +223,36 @@ func TestARefusalIsKeptThirtySeconds(t *testing.T) {
 	}
 }
 
+func TestARefusalForAnIDNoWorkspaceOfTheMonolithCanHaveIsNotKept(t *testing.T) {
+	t.Parallel()
+	s := newStand()
+	notAWorkspacesID := uuid.NewV4()
+
+	for range 2 {
+		if got := s.mustGetAccess(t, notAWorkspacesID, owner); got.IsOfAMember() {
+			t.Errorf("got the access of a member %v, want a refusal", got)
+		}
+	}
+
+	assertTimesAsked(t, s, notAWorkspacesID, owner, 2)
+}
+
+func TestAnAnswerChangedByOneRequestIsNotChangedForTheNext(t *testing.T) {
+	t.Parallel()
+	s := newStand()
+	workspaceID := newWorkspaceID()
+	s.monolith.memberHas(workspaceID, owner, ownersAccess())
+
+	for range 2 {
+		kept := s.mustGetAccess(t, workspaceID, owner)
+		kept.Permissions[0] = meeting.PermissionHostMeetings
+		kept.Limits.Participants = 1000
+	}
+
+	assertAccess(t, s.mustGetAccess(t, workspaceID, owner), ownersAccess())
+	assertTimesAsked(t, s, workspaceID, owner, 1)
+}
+
 func TestAMemberIsAskedForInEachWorkspaceAndAWorkspaceForEachMember(t *testing.T) {
 	t.Parallel()
 	s := newStand()
