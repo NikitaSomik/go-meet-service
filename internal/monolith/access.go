@@ -115,7 +115,11 @@ func refusesMembersToken(body io.Reader) bool {
 	var refusal struct {
 		Errors []refusalError `json:"errors"`
 	}
-	if err := json.NewDecoder(body).Decode(&refusal); err != nil {
+	decoder := json.NewDecoder(body)
+	if err := decoder.Decode(&refusal); err != nil {
+		return false
+	}
+	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
 		return false
 	}
 	return slices.ContainsFunc(refusal.Errors, func(e refusalError) bool { return e.Code == "member_access_token_refused" })

@@ -175,26 +175,28 @@ func TestOfMemberDoesNotKnowTheAccessWhenTheMonolithAnswersSomethingElse(t *test
 		status int
 		body   string
 	}{
-		"a server error":                     {http.StatusInternalServerError, `{"errors": [{"status": "500", "detail": "Server Error."}]}`},
-		"the service token refused":          {http.StatusUnauthorized, `{"jsonapi": {"version": "1.1"}, "errors": [{"status": "401", "detail": "Unauthorized."}]}`},
-		"a 401 with another code":            {http.StatusUnauthorized, `{"errors": [{"status": "401", "detail": "Unauthorized.", "code": "token_expired"}]}`},
-		"a 401 whose body is not JSON":       {http.StatusUnauthorized, `member_access_token_refused`},
-		"a 403 with the member token's code": {http.StatusForbidden, `{"errors": [{"status": "403", "detail": "Forbidden.", "code": "member_access_token_refused"}]}`},
-		"no such route":                      {http.StatusNotFound, `{"errors": [{"status": "404", "detail": "Not Found."}]}`},
-		"another success status":             {http.StatusAccepted, `{"permissions": ["view", "host_meetings"], "limits": null}`},
-		"a body that is not JSON":            {http.StatusOK, `<html>maintenance</html>`},
-		"a body cut short":                   {http.StatusOK, `{"permissions": ["view", "host_`},
-		"no permissions in the answer":       {http.StatusOK, `{"limits": null}`},
-		"permissions that are no list":       {http.StatusOK, `{"permissions": "host_meetings", "limits": null}`},
-		"permissions that are null":          {http.StatusOK, `{"permissions": null, "limits": null}`},
-		"no limits in the answer":            {http.StatusOK, `{"permissions": ["view"]}`},
-		"limits without minutes":             {http.StatusOK, `{"permissions": ["view"], "limits": {"participants": 10}}`},
-		"limits without participants":        {http.StatusOK, `{"permissions": ["view"], "limits": {"minutes": 40}}`},
-		"a limit of no participants":         {http.StatusOK, `{"permissions": ["view"], "limits": {"participants": 0, "minutes": 40}}`},
-		"a limit of negative minutes":        {http.StatusOK, `{"permissions": ["view"], "limits": {"participants": 3, "minutes": -1}}`},
-		"limits that are not an object":      {http.StatusOK, `{"permissions": ["view"], "limits": 40}`},
-		"an empty body":                      {http.StatusOK, ``},
-		"a second document after the first":  {http.StatusOK, `{"permissions": [], "limits": null}{"permissions": ["host_meetings"]}`},
+		"a server error":                             {http.StatusInternalServerError, `{"errors": [{"status": "500", "detail": "Server Error."}]}`},
+		"the service token refused":                  {http.StatusUnauthorized, `{"jsonapi": {"version": "1.1"}, "errors": [{"status": "401", "detail": "Unauthorized."}]}`},
+		"a 401 with another code":                    {http.StatusUnauthorized, `{"errors": [{"status": "401", "detail": "Unauthorized.", "code": "token_expired"}]}`},
+		"a 401 whose body is not JSON":               {http.StatusUnauthorized, `member_access_token_refused`},
+		"a 403 with the member token's code":         {http.StatusForbidden, `{"errors": [{"status": "403", "detail": "Forbidden.", "code": "member_access_token_refused"}]}`},
+		"a 401 refusal followed by another document": {http.StatusUnauthorized, `{"errors": [{"code": "member_access_token_refused"}]}{}`},
+		"a 401 refusal followed by something else":   {http.StatusUnauthorized, `{"errors": [{"code": "member_access_token_refused"}]} maintenance`},
+		"no such route":                              {http.StatusNotFound, `{"errors": [{"status": "404", "detail": "Not Found."}]}`},
+		"another success status":                     {http.StatusAccepted, `{"permissions": ["view", "host_meetings"], "limits": null}`},
+		"a body that is not JSON":                    {http.StatusOK, `<html>maintenance</html>`},
+		"a body cut short":                           {http.StatusOK, `{"permissions": ["view", "host_`},
+		"no permissions in the answer":               {http.StatusOK, `{"limits": null}`},
+		"permissions that are no list":               {http.StatusOK, `{"permissions": "host_meetings", "limits": null}`},
+		"permissions that are null":                  {http.StatusOK, `{"permissions": null, "limits": null}`},
+		"no limits in the answer":                    {http.StatusOK, `{"permissions": ["view"]}`},
+		"limits without minutes":                     {http.StatusOK, `{"permissions": ["view"], "limits": {"participants": 10}}`},
+		"limits without participants":                {http.StatusOK, `{"permissions": ["view"], "limits": {"minutes": 40}}`},
+		"a limit of no participants":                 {http.StatusOK, `{"permissions": ["view"], "limits": {"participants": 0, "minutes": 40}}`},
+		"a limit of negative minutes":                {http.StatusOK, `{"permissions": ["view"], "limits": {"participants": 3, "minutes": -1}}`},
+		"limits that are not an object":              {http.StatusOK, `{"permissions": ["view"], "limits": 40}`},
+		"an empty body":                              {http.StatusOK, ``},
+		"a second document after the first":          {http.StatusOK, `{"permissions": [], "limits": null}{"permissions": ["host_meetings"]}`},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -219,7 +221,7 @@ func TestOfMemberSaysTheMonolithRefusedTheMembersToken(t *testing.T) {
 		w.Header().Set("Content-Type", "application/vnd.api+json")
 		w.WriteHeader(http.StatusUnauthorized)
 		_, _ = w.Write([]byte(`{"jsonapi": {"version": "1.1"}, "errors": [{"status": "401", "detail": "Member access token refused.",` +
-			` "code": "member_access_token_refused", "title": "Member access token refused"}]}`))
+			` "code": "member_access_token_refused", "title": "Member access token refused"}]}` + "\n"))
 	}))
 	t.Cleanup(server.Close)
 
