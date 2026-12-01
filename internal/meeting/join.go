@@ -45,8 +45,8 @@ func NewJoiner(reader *Reader, meetings Meetings, rooms Rooms, logger *slog.Logg
 // Join lets whoever may read the meeting into its room, opening the room when this is
 // the first join. Anyone else gets ErrNotFound, as for a meeting that does not exist; a
 // member gets ErrEnded for a meeting that has ended.
-func (j *Joiner) Join(ctx context.Context, userID UserID, id uuid.UUID) (RoomEntry, error) {
-	joined, err := j.reader.Read(ctx, userID, id)
+func (j *Joiner) Join(ctx context.Context, token AccessToken, id uuid.UUID) (RoomEntry, error) {
+	joined, err := j.reader.Read(ctx, token, id)
 	if err != nil {
 		return RoomEntry{}, err
 	}
@@ -59,7 +59,7 @@ func (j *Joiner) Join(ctx context.Context, userID UserID, id uuid.UUID) (RoomEnt
 			return RoomEntry{}, err
 		}
 	}
-	return j.rooms.EntryFor(joined, userID)
+	return j.rooms.EntryFor(joined, token.UserID)
 }
 
 // openRoomUnlessThereIsOne runs while the meeting is held, so of two first joins at once

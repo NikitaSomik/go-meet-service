@@ -8,8 +8,9 @@ import (
 
 // Access is what the domain asks the monolith.
 type Access interface {
-	// OfMember fails with ErrAccessUnknown when the monolith does not say.
-	OfMember(ctx context.Context, workspaceID uuid.UUID, userID UserID) (MemberAccess, error)
+	// OfMember asks for the member the token names. It fails with ErrAccessTokenRefused
+	// when the monolith refuses the token, and with ErrAccessUnknown when it does not say.
+	OfMember(ctx context.Context, workspaceID uuid.UUID, token AccessToken) (MemberAccess, error)
 }
 
 // Meetings is where meetings are kept.
@@ -46,8 +47,8 @@ func NewStarter(access Access, meetings Meetings, now func() time.Time) *Starter
 // Start opens a meeting in the workspace for a member who holds host_meetings, with the
 // plan's limits as they are now. Someone who is not a member gets ErrNotFound, a member
 // without the permission ErrMayNotHost.
-func (s *Starter) Start(ctx context.Context, userID UserID, workspaceID uuid.UUID) (Meeting, error) {
-	access, err := s.access.OfMember(ctx, workspaceID, userID)
+func (s *Starter) Start(ctx context.Context, token AccessToken, workspaceID uuid.UUID) (Meeting, error) {
+	access, err := s.access.OfMember(ctx, workspaceID, token)
 	if err != nil {
 		return Meeting{}, err
 	}
@@ -61,7 +62,7 @@ func (s *Starter) Start(ctx context.Context, userID UserID, workspaceID uuid.UUI
 	started := Meeting{
 		ID:          uuid.NewV7(),
 		WorkspaceID: workspaceID,
-		CreatorID:   userID,
+		CreatorID:   token.UserID,
 		Status:      StatusOpen,
 		Limits:      access.Limits,
 		CreatedAt:   s.now(),

@@ -68,7 +68,8 @@ func refusalOf(err error) (status int, refusal errorObject) {
 		bodyTooLarge *http.MaxBytesError
 	)
 	switch {
-	case errors.Is(err, errNoAccessToken), errors.Is(err, accesstoken.ErrInvalid), errors.Is(err, meeting.ErrWebhookNotSigned):
+	case errors.Is(err, errNoAccessToken), errors.Is(err, accesstoken.ErrInvalid), errors.Is(err, meeting.ErrAccessTokenRefused),
+		errors.Is(err, meeting.ErrWebhookNotSigned):
 		return http.StatusUnauthorized, errorObject{Detail: "Unauthorized."}
 	case errors.Is(err, meeting.ErrMayNotHost), errors.Is(err, meeting.ErrNotCreator):
 		return http.StatusForbidden, errorObject{Detail: "Forbidden."}

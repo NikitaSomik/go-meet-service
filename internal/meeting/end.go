@@ -36,12 +36,12 @@ func NewEnder(reader *Reader, meetings Meetings, rooms Rooms, webhooks RoomWebho
 // EndBy ends the meeting for its creator and closes its room. Whoever may not read the
 // meeting gets ErrNotFound, as for a meeting that does not exist; another member gets
 // ErrNotCreator; the creator gets ErrEnded for a meeting that has ended.
-func (e *Ender) EndBy(ctx context.Context, userID UserID, id uuid.UUID) error {
-	found, err := e.reader.Read(ctx, userID, id)
+func (e *Ender) EndBy(ctx context.Context, token AccessToken, id uuid.UUID) error {
+	found, err := e.reader.Read(ctx, token, id)
 	if err != nil {
 		return err
 	}
-	if found.CreatorID != userID {
+	if found.CreatorID != token.UserID {
 		return ErrNotCreator
 	}
 	if found.Status == StatusEnded {

@@ -11,7 +11,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"strconv"
+	"slices"
 	"time"
 	"uuid"
 
@@ -42,23 +42,27 @@ func NewAccess(monolithURL *url.URL, serviceToken string, answersWithin time.Dur
 	}
 }
 
-// OfMember returns what the user may do in the workspace and what its plan allows a
-// meeting. Every failure to learn it is a meeting.ErrAccessUnknown.
+// OfMember returns what the member the token names may do in the workspace and what its
+// plan allows a meeting. The monolith refusing the token is a meeting.ErrAccessTokenRefused;
+// every other failure to learn it is a meeting.ErrAccessUnknown.
 //
 // An id that no workspace of the monolith can have is answered here, as the workspace
 // that does not exist: the monolith's route takes only UUIDv7 and says 404 to the rest,
 // which would read as the monolith failing.
-func (a *Access) OfMember(ctx context.Context, workspaceID uuid.UUID, userID meeting.UserID) (meeting.MemberAccess, error) {
+func (a *Access) OfMember(ctx context.Context, workspaceID uuid.UUID, token meeting.AccessToken) (meeting.MemberAccess, error) {
 	if !CanBeAWorkspace(workspaceID) {
 		return meeting.MemberAccess{}, nil
 	}
 
 	asked := time.Now()
-	access, err := a.askFor(ctx, workspaceID, userID)
+	access, err := a.askFor(ctx, workspaceID, token)
+	if errors.Is(err, meeting.ErrAccessTokenRefused) {
+		return meeting.MemberAccess{}, err
+	}
 	if err != nil {
 		return meeting.MemberAccess{}, &meeting.AccessUnknownError{
 			WorkspaceID: workspaceID,
-			UserID:      userID,
+			UserID:      token.UserID,
 			Waited:      time.Since(asked).Round(time.Millisecond),
 			Cause:       err,
 		}
@@ -76,18 +80,17 @@ func CanBeAWorkspace(id uuid.UUID) bool {
 	return id[6]>>4 == version7 && id[8]>>6 == rfc9562Variant
 }
 
-func (a *Access) askFor(ctx context.Context, workspaceID uuid.UUID, userID meeting.UserID) (meeting.MemberAccess, error) {
+func (a *Access) askFor(ctx context.Context, workspaceID uuid.UUID, token meeting.AccessToken) (meeting.MemberAccess, error) {
 	ctx, cancel := context.WithTimeout(ctx, a.answersWithin)
 	defer cancel()
 
-	endpoint := a.monolithURL.JoinPath(
-		"internal", "v1", "workspaces", workspaceID.String(), "members", strconv.FormatInt(int64(userID), 10), "meeting-access",
-	)
+	endpoint := a.monolithURL.JoinPath("internal", "v1", "workspaces", workspaceID.String(), "meeting-access")
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint.String(), http.NoBody)
 	if err != nil {
 		return meeting.MemberAccess{}, err
 	}
 	request.Header.Set("Authorization", "Bearer "+a.serviceToken)
+	request.Header.Set("Member-Access-Token", token.Raw)
 	request.Header.Set("Accept", "application/json")
 
 	response, err := a.client.Do(request)
@@ -96,10 +99,34 @@ func (a *Access) askFor(ctx context.Context, workspaceID uuid.UUID, userID meeti
 	}
 	defer func() { _ = response.Body.Close() }()
 
+	if response.StatusCode == http.StatusUnauthorized && refusesMembersToken(io.LimitReader(response.Body, answerAtMost)) {
+		return meeting.MemberAccess{}, fmt.Errorf("ask for user %d in workspace %s: %w", token.UserID, workspaceID, meeting.ErrAccessTokenRefused)
+	}
 	if response.StatusCode != http.StatusOK {
 		return meeting.MemberAccess{}, fmt.Errorf("answered %d", response.StatusCode)
 	}
 	return accessFrom(io.LimitReader(response.Body, answerAtMost))
+}
+
+// refusesMembersToken tells the monolith refusing the member's token, which the member is
+// told, from it refusing Meet's own service token, which answers 401 without a code and is
+// Meet's misconfiguration.
+func refusesMembersToken(body io.Reader) bool {
+	var refusal struct {
+		Errors []refusalError `json:"errors"`
+	}
+	decoder := json.NewDecoder(body)
+	if err := decoder.Decode(&refusal); err != nil {
+		return false
+	}
+	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
+		return false
+	}
+	return slices.ContainsFunc(refusal.Errors, func(e refusalError) bool { return e.Code == "member_access_token_refused" })
+}
+
+type refusalError struct {
+	Code string `json:"code"`
 }
 
 func accessFrom(body io.Reader) (meeting.MemberAccess, error) {

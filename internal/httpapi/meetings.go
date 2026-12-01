@@ -38,31 +38,31 @@ type meetings struct {
 	logger  *slog.Logger
 }
 
-// asUser runs the handler for the user the access_token cookie names; without a valid
-// one the request is refused before anything else about it is looked at.
-func (m *meetings) asUser(handle func(w http.ResponseWriter, r *http.Request, userID meeting.UserID)) http.Handler {
+// asUser runs the handler with the access_token cookie, verified; without a valid one the
+// request is refused before anything else about it is looked at.
+func (m *meetings) asUser(handle func(w http.ResponseWriter, r *http.Request, token meeting.AccessToken)) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		cookie, err := r.Cookie(accessTokenCookie)
 		if err != nil {
 			refuse(w, r, m.logger, errNoAccessToken)
 			return
 		}
-		userID, err := m.tokens.UserOf(cookie.Value)
+		token, err := m.tokens.Verify(cookie.Value)
 		if err != nil {
 			refuse(w, r, m.logger, err)
 			return
 		}
-		handle(w, r, userID)
+		handle(w, r, token)
 	})
 }
 
-func (m *meetings) start(w http.ResponseWriter, r *http.Request, userID meeting.UserID) {
+func (m *meetings) start(w http.ResponseWriter, r *http.Request, token meeting.AccessToken) {
 	workspaceID, err := workspaceIDIn(w, r)
 	if err != nil {
 		refuse(w, r, m.logger, err)
 		return
 	}
-	started, err := m.starter.Start(r.Context(), userID, workspaceID)
+	started, err := m.starter.Start(r.Context(), token, workspaceID)
 	if err != nil {
 		refuse(w, r, m.logger, err)
 		return
@@ -72,13 +72,13 @@ func (m *meetings) start(w http.ResponseWriter, r *http.Request, userID meeting.
 	writeDocument(w, r, m.logger, http.StatusCreated, documentOf(started))
 }
 
-func (m *meetings) read(w http.ResponseWriter, r *http.Request, userID meeting.UserID) {
+func (m *meetings) read(w http.ResponseWriter, r *http.Request, token meeting.AccessToken) {
 	id, err := meetingIDIn(r)
 	if err != nil {
 		refuse(w, r, m.logger, err)
 		return
 	}
-	found, err := m.reader.Read(r.Context(), userID, id)
+	found, err := m.reader.Read(r.Context(), token, id)
 	if err != nil {
 		refuse(w, r, m.logger, err)
 		return
@@ -86,13 +86,13 @@ func (m *meetings) read(w http.ResponseWriter, r *http.Request, userID meeting.U
 	writeDocument(w, r, m.logger, http.StatusOK, documentOf(found))
 }
 
-func (m *meetings) join(w http.ResponseWriter, r *http.Request, userID meeting.UserID) {
+func (m *meetings) join(w http.ResponseWriter, r *http.Request, token meeting.AccessToken) {
 	id, err := meetingIDIn(r)
 	if err != nil {
 		refuse(w, r, m.logger, err)
 		return
 	}
-	entry, err := m.joiner.Join(r.Context(), userID, id)
+	entry, err := m.joiner.Join(r.Context(), token, id)
 	if err != nil {
 		refuse(w, r, m.logger, err)
 		return
@@ -103,13 +103,13 @@ func (m *meetings) join(w http.ResponseWriter, r *http.Request, userID meeting.U
 	writeDocument(w, r, m.logger, http.StatusOK, roomDocumentOf(entry))
 }
 
-func (m *meetings) end(w http.ResponseWriter, r *http.Request, userID meeting.UserID) {
+func (m *meetings) end(w http.ResponseWriter, r *http.Request, token meeting.AccessToken) {
 	id, err := meetingIDIn(r)
 	if err != nil {
 		refuse(w, r, m.logger, err)
 		return
 	}
-	if err := m.ender.EndBy(r.Context(), userID, id); err != nil {
+	if err := m.ender.EndBy(r.Context(), token, id); err != nil {
 		refuse(w, r, m.logger, err)
 		return
 	}

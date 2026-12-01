@@ -105,7 +105,7 @@ func TestEndByEndsTheMeetingOfItsCreatorAndClosesItsRoom(t *testing.T) {
 			meetings := keeping(kept)
 			rooms := &fakeRooms{}
 
-			if err := newEnder(membersOf(kept), meetings, rooms).EndBy(t.Context(), host, kept.ID); err != nil {
+			if err := newEnder(membersOf(kept), meetings, rooms).EndBy(t.Context(), tokenOf(host), kept.ID); err != nil {
 				t.Fatalf("EndBy: %v", err)
 			}
 
@@ -153,7 +153,7 @@ func TestEndByRefusesAndChangesNothing(t *testing.T) {
 			rooms := &fakeRooms{}
 
 			err := newEnderAt(func() time.Time { return halfPastTen().Add(time.Hour) }, access, meetings, rooms).
-				EndBy(t.Context(), c.userID, c.id)
+				EndBy(t.Context(), tokenOf(c.userID), c.id)
 
 			if !errors.Is(err, c.want) {
 				t.Errorf("got %v, want %v", err, c.want)
@@ -173,7 +173,7 @@ func TestEndByRefusesTheCreatorWhoLeftTheWorkspace(t *testing.T) {
 	kept := keptMeeting()
 	meetings := keeping(kept)
 
-	err := newEnder(&fakeAccess{}, meetings, &fakeRooms{}).EndBy(t.Context(), host, kept.ID)
+	err := newEnder(&fakeAccess{}, meetings, &fakeRooms{}).EndBy(t.Context(), tokenOf(host), kept.ID)
 
 	if !errors.Is(err, meeting.ErrNotFound) {
 		t.Errorf("got %v, want meeting.ErrNotFound", err)
@@ -194,7 +194,7 @@ func TestEndByDecidesAgainOnTheMeetingAsItIsOnceHeld(t *testing.T) {
 		meetings.changedMeanwhile = func(m *meeting.Meeting) { m.Status, m.EndedAt = meeting.StatusEnded, tenOClock().Add(time.Minute) }
 		rooms := &fakeRooms{}
 
-		err := newEnder(membersOf(kept), meetings, rooms).EndBy(t.Context(), host, kept.ID)
+		err := newEnder(membersOf(kept), meetings, rooms).EndBy(t.Context(), tokenOf(host), kept.ID)
 
 		if !errors.Is(err, meeting.ErrEnded) {
 			t.Errorf("got %v, want meeting.ErrEnded", err)
@@ -214,7 +214,7 @@ func TestEndByDecidesAgainOnTheMeetingAsItIsOnceHeld(t *testing.T) {
 		meetings.changedMeanwhile = func(m *meeting.Meeting) { m.HasRoom = true }
 		rooms := &fakeRooms{}
 
-		if err := newEnder(membersOf(kept), meetings, rooms).EndBy(t.Context(), host, kept.ID); err != nil {
+		if err := newEnder(membersOf(kept), meetings, rooms).EndBy(t.Context(), tokenOf(host), kept.ID); err != nil {
 			t.Fatalf("EndBy: %v", err)
 		}
 
@@ -232,7 +232,7 @@ func TestEndByLeavesTheMeetingOpenWhileLiveKitDoesNotCloseItsRoom(t *testing.T) 
 	rooms := &fakeRooms{down: true}
 	ender := newEnder(membersOf(kept), meetings, rooms)
 
-	err := ender.EndBy(t.Context(), host, kept.ID)
+	err := ender.EndBy(t.Context(), tokenOf(host), kept.ID)
 
 	if !errors.Is(err, meeting.ErrRoomNotClosed) {
 		t.Errorf("got %v, want meeting.ErrRoomNotClosed", err)
@@ -242,7 +242,7 @@ func TestEndByLeavesTheMeetingOpenWhileLiveKitDoesNotCloseItsRoom(t *testing.T) 
 	}
 
 	rooms.down = false
-	if err := ender.EndBy(t.Context(), host, kept.ID); err != nil {
+	if err := ender.EndBy(t.Context(), tokenOf(host), kept.ID); err != nil {
 		t.Fatalf("EndBy once LiveKit is back: %v", err)
 	}
 	if meetings.kept[kept.ID].Status != meeting.StatusEnded {
@@ -253,7 +253,7 @@ func TestEndByLeavesTheMeetingOpenWhileLiveKitDoesNotCloseItsRoom(t *testing.T) 
 func TestEndByFailsWhenTheMeetingCannotBeLoaded(t *testing.T) {
 	t.Parallel()
 
-	err := newEnder(&fakeAccess{}, &fakeMeetings{failed: true}, &fakeRooms{}).EndBy(t.Context(), host, uuid.NewV7())
+	err := newEnder(&fakeAccess{}, &fakeMeetings{failed: true}, &fakeRooms{}).EndBy(t.Context(), tokenOf(host), uuid.NewV7())
 
 	if !errors.Is(err, errStorageFailed) {
 		t.Errorf("got %v, want the storage's failure", err)
