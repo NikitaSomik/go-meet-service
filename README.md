@@ -53,8 +53,8 @@ flowchart LR
   `Authorization` and the member's access token in `Member-Access-Token`, so that the
   monolith takes the user from the token and refuses one logged out
   ([0045](https://github.com/NikitaSomik/symfony-todo-app/blob/main/docs/adr/0045-the-meeting-access-endpoint-is-asked-with-the-members-access-token.md)).
-  It keeps the answer in memory for up to 5 minutes and, once signals are built, forgets it
-  when the monolith signals a change of the member's access ([0004](docs/adr/0004-meet-keeps-a-members-access-in-memory-and-forgets-it-on-a-signal.md)).
+  It keeps the answer in memory for up to 5 minutes until signals are built; then it forgets
+  it when the monolith signals a change of the member's access and keeps it up to 15 minutes ([0004](docs/adr/0004-meet-keeps-a-members-access-in-memory-and-forgets-it-on-a-signal.md)).
 
 ## What is here now
 
