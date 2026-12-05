@@ -70,8 +70,8 @@ it). PostgreSQL and LiveKit run in Docker: `make up` first. `make help` lists th
   and asks the monolith's internal endpoint
   ([0036](https://github.com/NikitaSomik/symfony-todo-app/blob/main/docs/adr/0036-meet-asks-the-monolith-for-permissions-and-limits.md)).
   When the monolith does not answer, Meet refuses with `503`; it never guesses a permission.
-- Meet keeps a member's access in memory for minutes and forgets it on the monolith's
-  signal; it keeps no table of members, roles or plans
+- Meet keeps a member's access in memory for up to 5 minutes and, once signals are built,
+  forgets it on the monolith's signal; it keeps no table of members, roles or plans
   ([0004](docs/adr/0004-meet-keeps-a-members-access-in-memory-and-forgets-it-on-a-signal.md)).
 - Users and workspaces are referred to by id; Meet's database has no copy of them.
 - The API is the monolith's: JSON:API responses, plain JSON request bodies, a meeting
