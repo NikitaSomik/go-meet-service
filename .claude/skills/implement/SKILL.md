@@ -14,10 +14,14 @@ checks, tests first. Nikita is asked at the plan and at the report.
 
 ## 1. Understand
 
-- First bring the tickets' folder up to date: a ticket whose `pr:` is on `origin/main`
-  (`git log origin/main --grep "(#N)"`) turns `done`, and a spec (`kind: spec`) whose
-  tickets are all `done` turns `done` too. Tickets of this service say
-  `Repository: go-meet-service`; the others belong to the monolith.
+- First `git fetch origin main`, then bring the tickets' folder up to date. A ticket of this
+  service (`Repository: go-meet-service`) whose `pr:` is merged turns `done`. Merged means
+  its number is in the subject of a squash or a merge commit on `origin/main`, not only
+  mentioned in a body:
+  `git log origin/main --format=%s | grep -E "\(#N\)$|^Merge pull request #N "`.
+  A ticket of the monolith or Transcript is left to its own repository, since pull request
+  numbers repeat across repositories. A spec (`kind: spec`) whose tickets are all `done`
+  turns `done` too.
 - Read what the change rests on: the ticket and its spec, the ADRs here and the monolith's
   ones it names, the discussion.
 - A ticket is the approved plan. Take it only while it says `status: open` (never `draft`,
