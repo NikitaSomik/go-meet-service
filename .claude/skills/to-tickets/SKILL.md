@@ -66,7 +66,9 @@ he approves it.
   ticket. A minor call is made there and marked as Claude's call, with a one-line reason.
   A question whose answer changes what gets built is shown with the tickets, with its options
   and a recommendation worded so that "yes" accepts it; one that needs an ADR goes back to
-  `grill-with-docs`.
+  `grill-with-docs`. Nikita's answer is written into the ticket, as his decision, before it
+  turns `open`. A missing blocker or a slice to split that the check finds is shown as a
+  change to the approved cut.
 - Show the tickets. A ticket Nikita approves turns `open`: his approval of its plan, which
   `implement` builds from. The next step is `implement` with a ticket whose blockers are
   done.
