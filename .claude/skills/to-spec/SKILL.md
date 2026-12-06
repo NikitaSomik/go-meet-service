@@ -56,8 +56,9 @@ and what it catches and misses, and wait for Nikita's answer before writing.
   would still have to ask. What the spec, an ADR or the code answers is written in. A minor
   call is made here and written in the spec as Claude's call, with a one-line reason. A
   question whose answer changes what gets built goes back to `grill-with-docs` when it
-  needs an ADR; otherwise it is shown with the spec, with its options and a recommendation
-  worded so that "yes" accepts it, and Nikita's answer is written into the spec, as his
-  decision, before the spec is approved. It is not left open with a signal.
+  needs an ADR; otherwise the spec is shown with the recommended answer already written in,
+  marked as the recommendation, with the options beside it: "yes" accepts it with the spec,
+  and another answer is written in as Nikita's decision and the spec shown again. Unlike a
+  decision the grill left open on purpose (section 2), it is not left open with a signal.
 - Show it. Nikita's approval of the spec is the approval of its design; the next step is
   `/to-tickets` with its path.
