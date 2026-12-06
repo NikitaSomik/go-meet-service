@@ -60,6 +60,13 @@ he approves it.
 - A question left open on purpose is a ticket with `status: waiting` and the `signal:` that
   would make it needed; `implement` does not take it until Nikita opens it.
 - The Docs of the last ticket that implements an ADR say that it turns the ADR `accepted`.
+- Before they are shown, a subagent with a fresh context, not a fork, reads each ticket as
+  `implement` will, with its spec when there is one, its ADRs and the code, and lists what
+  it would still have to ask. What the spec, an ADR or the code answers is written into the
+  ticket. A minor call is made there and marked as Claude's call, with a one-line reason.
+  A question whose answer changes what gets built is shown with the tickets, with its options
+  and a recommendation worded so that "yes" accepts it; one that needs an ADR goes back to
+  `grill-with-docs`.
 - Show the tickets. A ticket Nikita approves turns `open`: his approval of its plan, which
   `implement` builds from. The next step is `implement` with a ticket whose blockers are
   done.

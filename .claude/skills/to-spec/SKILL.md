@@ -51,5 +51,11 @@ and what it catches and misses, and wait for Nikita's answer before writing.
 - In the domain's words. Packages, ports and tables by name; no file paths and no
   code, which go stale before the last ticket is built. A snippet only when it states a
   decision more precisely than a sentence can, such as the shape of a payload.
+- Before it is shown, a subagent with a fresh context, not a fork, reads the spec as the
+  one who will cut and build its tickets, with the ADRs and the code, and lists what it
+  would still have to ask. What the spec, an ADR or the code answers is written in. A minor
+  call is made here and written in the spec as Claude's call, with a one-line reason. A
+  question whose answer changes what gets built is a decision the design left open, and
+  goes as section 2 says.
 - Show it. Nikita's approval of the spec is the approval of its design; the next step is
   `/to-tickets` with its path.
