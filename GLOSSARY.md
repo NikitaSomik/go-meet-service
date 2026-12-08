@@ -6,8 +6,8 @@ added here when it is settled, in the same pull request.
 
 The words Meet shares with the monolith — user, workspace, member, role, permission, plan —
 mean what the monolith's
-[glossary](https://github.com/NikitaSomik/symfony-todo-app/blob/main/GLOSSARY.md) says and
-are not redefined here.
+[glossary](https://github.com/NikitaSomik/php-workspace-service/blob/main/GLOSSARY.md) says
+and are not redefined here.
 
 ## Meetings
 
@@ -58,8 +58,8 @@ This service.
 _Avoid_: meeting service, video service
 
 **Monolith**:
-The Symfony application `symfony-todo-app`, which owns users, workspaces, permissions and
-plans.
+The Symfony application `php-workspace-service`, which owns users, workspaces, permissions
+and plans.
 _Avoid_: backend, main app, core, API (for the monolith)
 
 **Access**:

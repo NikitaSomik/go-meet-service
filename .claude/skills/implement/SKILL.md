@@ -35,7 +35,7 @@ checks, tests first. Nikita is asked at the plan and at the report.
   pushed branch is never rebased. The plan then covers only what is left.
 - Read the ADRs of the rules it touches, and a neighbouring handler or adapter that works
   the same way. Where the change calls the monolith, read the monolith's side of the
-  contract (its controller and test) in `symfony-todo-app`.
+  contract (its controller and test) in `php-workspace-service`.
 - Say in a few lines what you understood the change to be.
 
 ## 2. Plan (wait)

@@ -8,11 +8,11 @@ from [MADR](https://adr.github.io/madr/).
 
 These are the decisions inside Meet. A decision that changes the monolith, or the contract
 between the two services, is recorded in the monolith's repository:
-[0034](https://github.com/NikitaSomik/symfony-todo-app/blob/main/docs/adr/0034-meetings-run-in-a-separate-go-service.md)
+[0034](https://github.com/NikitaSomik/php-workspace-service/blob/main/docs/adr/0034-meetings-run-in-a-separate-go-service.md)
 (Meet is a separate Go service behind the same origin),
-[0035](https://github.com/NikitaSomik/symfony-todo-app/blob/main/docs/adr/0035-access-tokens-signed-with-rs256.md)
+[0035](https://github.com/NikitaSomik/php-workspace-service/blob/main/docs/adr/0035-access-tokens-signed-with-rs256.md)
 (access tokens signed with RS256) and
-[0036](https://github.com/NikitaSomik/symfony-todo-app/blob/main/docs/adr/0036-meet-asks-the-monolith-for-permissions-and-limits.md)
+[0036](https://github.com/NikitaSomik/php-workspace-service/blob/main/docs/adr/0036-meet-asks-the-monolith-for-permissions-and-limits.md)
 (Meet asks the monolith for permissions and limits).
 
 A decision that was later revised is not deleted. It is marked as superseded and links to

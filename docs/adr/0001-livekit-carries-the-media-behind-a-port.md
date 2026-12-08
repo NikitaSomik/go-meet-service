@@ -7,7 +7,7 @@
 ## Context
 
 The monolith's record
-[0034](https://github.com/NikitaSomik/symfony-todo-app/blob/main/docs/adr/0034-meetings-run-in-a-separate-go-service.md)
+[0034](https://github.com/NikitaSomik/php-workspace-service/blob/main/docs/adr/0034-meetings-run-in-a-separate-go-service.md)
 chose LiveKit as the selective forwarding unit and left to Meet how it is used. Meet needs
 four things from it: a room for a meeting, bounded by the plan's number of participants; a
 token that lets one user into that room; the room closed when the meeting ends; and the

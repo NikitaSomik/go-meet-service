@@ -8,7 +8,7 @@
 
 A meeting begins when a member starts it and stops in one of three ways: its creator ends
 it, the plan's time runs out (the monolith's
-[0036](https://github.com/NikitaSomik/symfony-todo-app/blob/main/docs/adr/0036-meet-asks-the-monolith-for-permissions-and-limits.md)),
+[0036](https://github.com/NikitaSomik/php-workspace-service/blob/main/docs/adr/0036-meet-asks-the-monolith-for-permissions-and-limits.md)),
 or everyone leaves. Meet sees the first two itself. The third happens inside LiveKit: Meet
 is not on the path of the media and does not know who is in the room.
 

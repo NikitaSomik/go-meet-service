@@ -1,11 +1,11 @@
 # go-meet-service
 
-Meet: the video meetings of the task tracker, a Go service beside the Symfony monolith
-[symfony-todo-app](https://github.com/NikitaSomik/symfony-todo-app). LiveKit carries the
-media; Meet decides who may start and join a meeting and keeps track of it. The point of the
-project is the decisions: each one is an ADR in `docs/adr/` (template and rules:
-`docs/adr/README.md`), and the README links every rule to its ADR. Decisions that change the
-monolith are recorded there (0034–0036); decisions inside Meet are recorded here.
+Meet: the video meetings of the team workspace platform, a Go service beside the Symfony
+monolith [php-workspace-service](https://github.com/NikitaSomik/php-workspace-service).
+LiveKit carries the media; Meet decides who may start and join a meeting and keeps track of
+it. The point of the project is the decisions: each one is an ADR in `docs/adr/` (template
+and rules: `docs/adr/README.md`), and the README links every rule to its ADR. Decisions that
+change the monolith are recorded there (0034–0036); decisions inside Meet are recorded here.
 
 ## How we work
 
@@ -66,9 +66,9 @@ it). PostgreSQL and LiveKit run in Docker: `make up` first. `make help` lists th
 
 - Meet owns meetings only. Who a user is, what they may do in a workspace and what its plan
   allows belong to the monolith: Meet verifies the access token with the public key
-  ([0035](https://github.com/NikitaSomik/symfony-todo-app/blob/main/docs/adr/0035-access-tokens-signed-with-rs256.md))
+  ([0035](https://github.com/NikitaSomik/php-workspace-service/blob/main/docs/adr/0035-access-tokens-signed-with-rs256.md))
   and asks the monolith's internal endpoint
-  ([0036](https://github.com/NikitaSomik/symfony-todo-app/blob/main/docs/adr/0036-meet-asks-the-monolith-for-permissions-and-limits.md)).
+  ([0036](https://github.com/NikitaSomik/php-workspace-service/blob/main/docs/adr/0036-meet-asks-the-monolith-for-permissions-and-limits.md)).
   When the monolith does not answer, Meet refuses with `503`; it never guesses a permission.
 - Meet keeps a member's access in memory for up to 5 minutes until signals are built; then
   it forgets it on the monolith's signal and keeps an answer up to 15 minutes. It keeps no
@@ -77,7 +77,7 @@ it). PostgreSQL and LiveKit run in Docker: `make up` first. `make help` lists th
 - Users and workspaces are referred to by id; Meet's database has no copy of them.
 - The API is the monolith's: JSON:API responses, plain JSON request bodies, a meeting
   outside the user's reach answers `404`, not `403`; an empty parameter is a `422`
-  ([0034](https://github.com/NikitaSomik/symfony-todo-app/blob/main/docs/adr/0034-meetings-run-in-a-separate-go-service.md)).
+  ([0034](https://github.com/NikitaSomik/php-workspace-service/blob/main/docs/adr/0034-meetings-run-in-a-separate-go-service.md)).
 - LiveKit is reached only through Meet's port for it; no LiveKit type leaves its adapter
   ([0001](docs/adr/0001-livekit-carries-the-media-behind-a-port.md)).
 - A meeting is `open`, then `ended`, and never opens again; its end is learnt from LiveKit's
