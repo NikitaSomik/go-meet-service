@@ -4,8 +4,8 @@ services:
       MONOLITH_URL: http://nginx:8080
     networks:
       - default
-      - todo-app-network
+      - workspace-network
 
 networks:
-  todo-app-network:
+  workspace-network:
     external: true

@@ -3,7 +3,7 @@
     "info": {
         "title": "Meet",
         "version": "1.0.0",
-        "description": "The video meetings of the task tracker. Meet is served under the monolith's origin and follows its API: JSON:API 1.1 responses, plain JSON request bodies, and the monolith's `access_token` cookie for authentication. This document is written by hand."
+        "description": "The video meetings of the team workspace platform. Meet is served under the monolith's origin and follows its API: JSON:API 1.1 responses, plain JSON request bodies, and the monolith's `access_token` cookie for authentication. This document is written by hand."
     },
     "security": [
         {

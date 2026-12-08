@@ -14,8 +14,8 @@ no code and no tickets: `to-spec` and `to-tickets` take the settled design from 
 
 ## 1. Learn what is already decided
 
-Before the first question, read `docs/adr/README.md`, the ADRs the topic touches here and
-in the monolith (`symfony-todo-app`, 0034–0036 and the ones they link), the README's rules
+Before the first question, read `docs/adr/README.md`, the ADRs the topic touches here and in
+the monolith (`php-workspace-service`, 0034–0036 and the ones they link), the README's rules
 and the code of the packages involved.
 
 Facts come from the code and the docs, never from Nikita: what Meet owns and what the

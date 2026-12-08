@@ -7,12 +7,12 @@
 ## Context
 
 Meet asks the monolith for a member's access on every start, read and join
-([monolith 0036](https://github.com/NikitaSomik/symfony-todo-app/blob/main/docs/adr/0036-meet-asks-the-monolith-for-permissions-and-limits.md)),
+([monolith 0036](https://github.com/NikitaSomik/php-workspace-service/blob/main/docs/adr/0036-meet-asks-the-monolith-for-permissions-and-limits.md)),
 so the monolith's load and latency follow every request Meet takes. The monolith's records
-[0043](https://github.com/NikitaSomik/symfony-todo-app/blob/main/docs/adr/0043-the-services-keep-a-members-access-for-minutes-instead-of-asking-on-every-request.md),
-[0044](https://github.com/NikitaSomik/symfony-todo-app/blob/main/docs/adr/0044-a-change-of-access-is-announced-to-the-services-as-a-signal-to-forget.md)
+[0043](https://github.com/NikitaSomik/php-workspace-service/blob/main/docs/adr/0043-the-services-keep-a-members-access-for-minutes-instead-of-asking-on-every-request.md),
+[0044](https://github.com/NikitaSomik/php-workspace-service/blob/main/docs/adr/0044-a-change-of-access-is-announced-to-the-services-as-a-signal-to-forget.md)
 and
-[0045](https://github.com/NikitaSomik/symfony-todo-app/blob/main/docs/adr/0045-the-meeting-access-endpoint-is-asked-with-the-members-access-token.md)
+[0045](https://github.com/NikitaSomik/php-workspace-service/blob/main/docs/adr/0045-the-meeting-access-endpoint-is-asked-with-the-members-access-token.md)
 decide what the services may keep, for how long, and which signals make them forget it.
 This record decides how Meet does it. The domain asks for access through the `Access` port,
 and `monolith.Access` answers it over HTTP within 2 seconds.

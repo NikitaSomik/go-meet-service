@@ -5,11 +5,12 @@
 ![LiveKit](https://img.shields.io/badge/LiveKit-1.13-1F8CF9?logo=livekit&logoColor=white)
 ![golangci-lint](https://img.shields.io/badge/golangci--lint-v2-brightgreen)
 
-Meet: the video meetings of a task tracker, a Go service beside the Symfony monolith
-[symfony-todo-app](https://github.com/NikitaSomik/symfony-todo-app). Members of a workspace
-start a meeting and join it; [LiveKit](https://livekit.io) carries the audio and video
-between the browsers. Meet decides who may start a meeting, who may join, how many and for
-how long, and keeps track of the meetings that ran. The media never passes through it.
+Meet: the video meetings of a team workspace platform, a Go service beside the Symfony
+monolith [php-workspace-service](https://github.com/NikitaSomik/php-workspace-service).
+Members of a workspace start a meeting and join it; [LiveKit](https://livekit.io) carries
+the audio and video between the browsers. Meet decides who may start a meeting, who may
+join, how many and for how long, and keeps track of the meetings that ran. The media never
+passes through it.
 
 Like the monolith, the project is about the decisions behind it: each one is written down
 with the alternatives that lost and what the choice costs.
@@ -42,17 +43,17 @@ flowchart LR
 
 - Meet is public behind the monolith's nginx and origin, so the browser's `access_token`
   cookie reaches it and there is no second login
-  ([0034](https://github.com/NikitaSomik/symfony-todo-app/blob/main/docs/adr/0034-meetings-run-in-a-separate-go-service.md)).
+  ([0034](https://github.com/NikitaSomik/php-workspace-service/blob/main/docs/adr/0034-meetings-run-in-a-separate-go-service.md)).
 - It verifies the access token itself, with the monolith's public key
-  ([0035](https://github.com/NikitaSomik/symfony-todo-app/blob/main/docs/adr/0035-access-tokens-signed-with-rs256.md)).
+  ([0035](https://github.com/NikitaSomik/php-workspace-service/blob/main/docs/adr/0035-access-tokens-signed-with-rs256.md)).
 - It owns no users, workspaces or plans: when a meeting starts, is read, joined or ended
   by its creator, it asks the monolith what the member may do and what the plan allows,
   and refuses when the monolith does not answer
-  ([0036](https://github.com/NikitaSomik/symfony-todo-app/blob/main/docs/adr/0036-meet-asks-the-monolith-for-permissions-and-limits.md)).
+  ([0036](https://github.com/NikitaSomik/php-workspace-service/blob/main/docs/adr/0036-meet-asks-the-monolith-for-permissions-and-limits.md)).
   It asks `GET /internal/v1/workspaces/{id}/meeting-access` with its service token in
   `Authorization` and the member's access token in `Member-Access-Token`, so that the
   monolith takes the user from the token and refuses one logged out
-  ([0045](https://github.com/NikitaSomik/symfony-todo-app/blob/main/docs/adr/0045-the-meeting-access-endpoint-is-asked-with-the-members-access-token.md)).
+  ([0045](https://github.com/NikitaSomik/php-workspace-service/blob/main/docs/adr/0045-the-meeting-access-endpoint-is-asked-with-the-members-access-token.md)).
   It keeps the answer in memory for up to 5 minutes until signals are built; then it forgets
   it when the monolith signals a change of the member's access and keeps it up to 15 minutes ([0004](docs/adr/0004-meet-keeps-a-members-access-in-memory-and-forgets-it-on-a-signal.md)).
 
@@ -136,19 +137,19 @@ Meet keeps restarting with a log line that names the missing variables.
 
 With the monolith, behind its nginx, so that a browser reaches Meet at
 `http://localhost/api/v1/meetings` with its cookie: start the monolith's stack first, from
-[symfony-todo-app](https://github.com/NikitaSomik/symfony-todo-app) checked out beside this
-repository, then
+[php-workspace-service](https://github.com/NikitaSomik/php-workspace-service) checked out
+beside this repository, then
 
 ```sh
 {
-  echo "ACCESS_TOKEN_PUBLIC_KEY=\"$(cat ../symfony-todo-app/config/jwt/public.pem)\""
-  echo "MONOLITH_SERVICE_TOKEN=$(grep '^MEET_SERVICE_TOKEN=' ../symfony-todo-app/.env.local | cut -d= -f2-)"
+  echo "ACCESS_TOKEN_PUBLIC_KEY=\"$(cat ../php-workspace-service/config/jwt/public.pem)\""
+  echo "MONOLITH_SERVICE_TOKEN=$(grep '^MEET_SERVICE_TOKEN=' ../php-workspace-service/.env.local | cut -d= -f2-)"
 } > .env.local
 make up-with-monolith
 ```
 
 `make up-with-monolith` adds `compose.monolith.yaml`, which joins `meet`, and only `meet`,
-to the monolith's network, `todo-app-network`, where its nginx finds it, and sets
+to the monolith's network, `workspace-network`, where its nginx finds it, and sets
 `MONOLITH_URL` to port 8080 of that nginx, the only port where it answers the internal
 endpoints. Both stacks have a `db`, so Meet reaches its own as `meet-db`: on two networks a
 bare `db` could be either. Stop Meet before the monolith, whose network cannot be removed
