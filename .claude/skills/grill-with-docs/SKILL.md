@@ -77,8 +77,9 @@ While answers come in:
   the glossary right then: the term, one or two sentences on what it is, the words to
   avoid.
 
-Rounds go on until nothing is open. Then sum up the design in a few lines and ask Nikita to
-confirm it. Nothing is written before he does.
+Rounds go on until nothing is open: every decision taken and every fact it rests on looked
+up, none left in a list to check later. Then sum up the design in a few lines and ask
+Nikita to confirm it. Nothing is written before he does.
 
 ## 3. Write the ADRs
 
