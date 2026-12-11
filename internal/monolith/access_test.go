@@ -168,10 +168,10 @@ func TestOfMemberSaysWhatItAskedAndForHowLongWhenTheAccessIsUnknown(t *testing.T
 	}
 }
 
-func TestOfMemberDoesNotKnowTheAccessWhenTheMonolithAnswersSomethingElse(t *testing.T) {
+func TestOfMemberDoesNotKnowTheAccessWhenTheMonolithMisbehaves(t *testing.T) {
 	t.Parallel()
 
-	cases := map[string]struct {
+	misbehaviours := map[string]struct {
 		status int
 		body   string
 	}{
@@ -198,7 +198,7 @@ func TestOfMemberDoesNotKnowTheAccessWhenTheMonolithAnswersSomethingElse(t *test
 		"an empty body":                              {http.StatusOK, ``},
 		"a second document after the first":          {http.StatusOK, `{"permissions": [], "limits": null}{"permissions": ["host_meetings"]}`},
 	}
-	for name, c := range cases {
+	for name, c := range misbehaviours {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
