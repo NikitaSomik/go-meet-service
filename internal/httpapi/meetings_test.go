@@ -21,12 +21,19 @@ const (
 	owner    = meeting.UserID(7)
 	viewer   = meeting.UserID(8)
 	stranger = meeting.UserID(9)
-
-	ownersPermissions  = `["view", "manage_workspace", "work_on_tasks", "delete_tasks", "manage_billing", "host_meetings"]`
-	viewersPermissions = `["view"]`
-	limitsOfTeam       = `{"participants": 10, "minutes": 120}`
-	noLimits           = `null`
 )
+
+func ownersPermissions() []meeting.Permission {
+	return []meeting.Permission{meeting.PermissionView, "manage_workspace", "work_on_tasks", "delete_tasks", "manage_billing", meeting.PermissionHostMeetings}
+}
+
+func viewersPermissions() []meeting.Permission {
+	return []meeting.Permission{meeting.PermissionView}
+}
+
+func limitsOfTeam() meeting.Limits {
+	return meeting.Limits{Participants: 10, Minutes: 120}
+}
 
 // newWorkspaceID is a workspace of the test's own, as the monolith names one (UUIDv7), so
 // that tests running side by side on one database do not meet.
@@ -38,19 +45,24 @@ func TestStartingAMeetingAnswers201WithTheMeetingOpenAndItsLimitsFixed(t *testin
 	t.Parallel()
 
 	cases := map[string]struct {
-		limits     string
-		wantLimits string
+		limits        meeting.Limits
+		withoutLimits bool
+		wantLimits    string
 	}{
-		"on a plan with limits": {limits: limitsOfTeam, wantLimits: `{"participants": 10, "minutes": 120}`},
-		"while limits are off":  {limits: noLimits, wantLimits: `null`},
-		"on the limits of Free": {limits: `{"participants": 3, "minutes": 40}`, wantLimits: `{"participants": 3, "minutes": 40}`},
+		"on a plan with limits": {limits: limitsOfTeam(), wantLimits: `{"participants": 10, "minutes": 120}`},
+		"while limits are off":  {withoutLimits: true, wantLimits: `null`},
+		"on the limits of Free": {limits: meeting.Limits{Participants: 3, Minutes: 40}, wantLimits: `{"participants": 3, "minutes": 40}`},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			s := newStand(t)
 			workspaceID := newWorkspaceID()
-			s.monolith.memberHas(workspaceID, owner, ownersPermissions, c.limits)
+			if c.withoutLimits {
+				s.monolith.memberWithoutLimitsHas(workspaceID, owner, ownersPermissions())
+			} else {
+				s.monolith.memberHas(workspaceID, owner, ownersPermissions(), c.limits)
+			}
 
 			got := s.startMeeting(t, s.tokenOf(t, owner), `{"workspace_id": "`+workspaceID+`"}`)
 
@@ -85,7 +97,7 @@ func TestStartingAMeetingIgnoresFieldsItDoesNotKnow(t *testing.T) {
 	t.Parallel()
 	s := newStand(t)
 	workspaceID := newWorkspaceID()
-	s.monolith.memberHas(workspaceID, owner, ownersPermissions, noLimits)
+	s.monolith.memberWithoutLimitsHas(workspaceID, owner, ownersPermissions())
 
 	got := s.startMeeting(t, s.tokenOf(t, owner), `{"workspace_id": "`+workspaceID+`", "creator_id": 1, "status": "ended"}`)
 
@@ -101,7 +113,7 @@ func TestStartingAMeetingAnswers403ToAMemberWithoutHostMeetings(t *testing.T) {
 	t.Parallel()
 	s := newStand(t)
 	workspaceID := newWorkspaceID()
-	s.monolith.memberHas(workspaceID, viewer, viewersPermissions, limitsOfTeam)
+	s.monolith.memberHas(workspaceID, viewer, viewersPermissions(), limitsOfTeam())
 
 	got := s.startMeeting(t, s.tokenOf(t, viewer), `{"workspace_id": "`+workspaceID+`"}`)
 
@@ -115,7 +127,7 @@ func TestStartingAMeetingAnswers404OutsideTheUsersReach(t *testing.T) {
 		t.Parallel()
 		s := newStand(t)
 		workspaceID := newWorkspaceID()
-		s.monolith.memberHas(workspaceID, owner, ownersPermissions, noLimits)
+		s.monolith.memberWithoutLimitsHas(workspaceID, owner, ownersPermissions())
 
 		got := s.startMeeting(t, s.tokenOf(t, stranger), `{"workspace_id": "`+workspaceID+`"}`)
 
@@ -208,7 +220,7 @@ func TestTheMeetingEndpointsAnswer401WithoutAGoodAccessToken(t *testing.T) {
 			t.Run(endpointName+" with "+tokenName, func(t *testing.T) {
 				t.Parallel()
 				s := newStand(t)
-				s.monolith.memberHas(workspaceID, owner, ownersPermissions, noLimits)
+				s.monolith.memberWithoutLimitsHas(workspaceID, owner, ownersPermissions())
 
 				request := endpoint
 				credentials := tokenFor(t, s)
@@ -295,7 +307,7 @@ func TestStartingAMeetingAnswers415ToABodyNotSentAsJSON(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			s := newStand(t)
-			s.monolith.memberHas(workspaceID, owner, ownersPermissions, noLimits)
+			s.monolith.memberWithoutLimitsHas(workspaceID, owner, ownersPermissions())
 
 			got := s.do(t, call{
 				method: http.MethodPost, path: "/api/v1/meetings", contentType: contentType,
@@ -314,7 +326,7 @@ func TestStartingAMeetingTakesJSONWithACharset(t *testing.T) {
 	t.Parallel()
 	s := newStand(t)
 	workspaceID := newWorkspaceID()
-	s.monolith.memberHas(workspaceID, owner, ownersPermissions, noLimits)
+	s.monolith.memberWithoutLimitsHas(workspaceID, owner, ownersPermissions())
 
 	got := s.do(t, call{
 		method: http.MethodPost, path: "/api/v1/meetings", contentType: "application/json; charset=utf-8",
@@ -335,8 +347,8 @@ func TestStartingAMeetingAnswers413ToABodyTooLargeToBeOne(t *testing.T) {
 	assertAnswer(t, got, http.StatusRequestEntityTooLarge, errorDocument("413", "Content Too Large."))
 }
 
-// monolithsFailures are the ways the monolith fails to say what a member may do.
-func monolithsFailures() map[string]http.HandlerFunc {
+// monolithsMisbehaviours are the ways a misbehaving monolith fails to say what a member may do.
+func monolithsMisbehaviours() map[string]http.HandlerFunc {
 	return map[string]http.HandlerFunc{
 		"answers 500": func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusInternalServerError) },
 		"refuses the service token": func(w http.ResponseWriter, _ *http.Request) {
@@ -351,7 +363,7 @@ func monolithsFailures() map[string]http.HandlerFunc {
 func TestStartingAMeetingAnswers503WhenTheMonolithDoesNotSay(t *testing.T) {
 	t.Parallel()
 
-	for name, failure := range monolithsFailures() {
+	for name, failure := range monolithsMisbehaviours() {
 		t.Run("the monolith "+name, func(t *testing.T) {
 			t.Parallel()
 			s := newStand(t)
@@ -388,8 +400,8 @@ func TestReadingAMeetingAnswers200ToAMemberOfItsWorkspace(t *testing.T) {
 	t.Parallel()
 	s := newStand(t)
 	workspaceID := newWorkspaceID()
-	s.monolith.memberHas(workspaceID, owner, ownersPermissions, limitsOfTeam)
-	s.monolith.memberHas(workspaceID, viewer, viewersPermissions, limitsOfTeam)
+	s.monolith.memberHas(workspaceID, owner, ownersPermissions(), limitsOfTeam())
+	s.monolith.memberHas(workspaceID, viewer, viewersPermissions(), limitsOfTeam())
 	id := s.idOfMeetingStartedByOwner(t, workspaceID)
 
 	want := `{
@@ -421,9 +433,9 @@ func TestReadingAMeetingKeepsTheLimitsItStartedWith(t *testing.T) {
 	t.Parallel()
 	s := newStand(t)
 	workspaceID := newWorkspaceID()
-	s.monolith.memberHas(workspaceID, owner, ownersPermissions, noLimits)
+	s.monolith.memberWithoutLimitsHas(workspaceID, owner, ownersPermissions())
 	id := s.idOfMeetingStartedByOwner(t, workspaceID)
-	s.monolith.memberHas(workspaceID, owner, ownersPermissions, limitsOfTeam)
+	s.monolith.memberHas(workspaceID, owner, ownersPermissions(), limitsOfTeam())
 
 	got := s.readMeeting(t, s.tokenOf(t, owner), id)
 
@@ -441,7 +453,7 @@ func TestReadingAMeetingAnswers404OutsideTheUsersReach(t *testing.T) {
 		t.Parallel()
 		s := newStand(t)
 		workspaceID := newWorkspaceID()
-		s.monolith.memberHas(workspaceID, owner, ownersPermissions, noLimits)
+		s.monolith.memberWithoutLimitsHas(workspaceID, owner, ownersPermissions())
 		id := s.idOfMeetingStartedByOwner(t, workspaceID)
 
 		got := s.readMeeting(t, s.tokenOf(t, stranger), id)
@@ -453,9 +465,9 @@ func TestReadingAMeetingAnswers404OutsideTheUsersReach(t *testing.T) {
 		t.Parallel()
 		s := newStand(t)
 		workspaceID := newWorkspaceID()
-		s.monolith.memberHas(workspaceID, owner, ownersPermissions, noLimits)
+		s.monolith.memberWithoutLimitsHas(workspaceID, owner, ownersPermissions())
 		id := s.idOfMeetingStartedByOwner(t, workspaceID)
-		s.monolith.memberHas(workspaceID, owner, `[]`, noLimits)
+		s.monolith.isNotAMember(workspaceID, owner)
 		s.letKeptAnswersExpire()
 
 		got := s.readMeeting(t, s.tokenOf(t, owner), id)
@@ -467,7 +479,7 @@ func TestReadingAMeetingAnswers404OutsideTheUsersReach(t *testing.T) {
 		t.Parallel()
 		s := newStand(t)
 		workspaceID := newWorkspaceID()
-		s.monolith.memberHas(workspaceID, owner, ownersPermissions, noLimits)
+		s.monolith.memberWithoutLimitsHas(workspaceID, owner, ownersPermissions())
 		id := s.idOfMeetingStartedByOwner(t, workspaceID)
 
 		got := s.readMeeting(t, s.tokenOf(t, owner), strings.ToUpper(id))
@@ -497,12 +509,12 @@ func TestReadingAMeetingAnswers404OutsideTheUsersReach(t *testing.T) {
 func TestReadingAMeetingAnswers503WhenTheMonolithDoesNotSay(t *testing.T) {
 	t.Parallel()
 
-	for name, failure := range monolithsFailures() {
+	for name, failure := range monolithsMisbehaviours() {
 		t.Run("the monolith "+name, func(t *testing.T) {
 			t.Parallel()
 			s := newStand(t)
 			workspaceID := newWorkspaceID()
-			s.monolith.memberHas(workspaceID, owner, ownersPermissions, noLimits)
+			s.monolith.memberWithoutLimitsHas(workspaceID, owner, ownersPermissions())
 			id := s.idOfMeetingStartedByOwner(t, workspaceID)
 			s.monolith.answersEveryCallWith(failure)
 			s.letKeptAnswersExpire()

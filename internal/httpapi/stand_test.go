@@ -430,7 +430,7 @@ func (f *fakeMonolith) answerMeetingAccess(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if !known {
-		handler = answering(`{"permissions": [], "limits": null}`)
+		handler = answering(encoded(notAMember()))
 	}
 	handler(w, r)
 }
@@ -473,11 +473,51 @@ func answering(body string) http.HandlerFunc {
 }
 
 // memberHas makes the fake answer that the user is a member of the workspace with these
-// permissions and limits, written as the monolith writes them.
-func (f *fakeMonolith) memberHas(workspaceID string, userID meeting.UserID, permissions, limits string) {
+// permissions, on a plan with these limits.
+func (f *fakeMonolith) memberHas(workspaceID string, userID meeting.UserID, permissions []meeting.Permission, limits meeting.Limits) {
+	f.answer(workspaceID, userID, accessAnswer{Permissions: permissions, Limits: &limitsAnswer{Participants: limits.Participants, Minutes: limits.Minutes}})
+}
+
+// memberWithoutLimitsHas makes the fake answer that the user is a member of the workspace with
+// these permissions, while the monolith's limits are switched off.
+func (f *fakeMonolith) memberWithoutLimitsHas(workspaceID string, userID meeting.UserID, permissions []meeting.Permission) {
+	f.answer(workspaceID, userID, accessAnswer{Permissions: permissions})
+}
+
+// isNotAMember makes the fake answer, as it does by default, that the user is not a member
+// of the workspace: a member who has left, for one.
+func (f *fakeMonolith) isNotAMember(workspaceID string, userID meeting.UserID) {
+	f.answer(workspaceID, userID, notAMember())
+}
+
+func notAMember() accessAnswer {
+	return accessAnswer{Permissions: []meeting.Permission{}}
+}
+
+// accessAnswer is the body the monolith answers with, written as it writes it.
+type accessAnswer struct {
+	Permissions []meeting.Permission `json:"permissions"`
+	Limits      *limitsAnswer        `json:"limits"`
+}
+
+type limitsAnswer struct {
+	Participants int `json:"participants"`
+	Minutes      int `json:"minutes"`
+}
+
+func (f *fakeMonolith) answer(workspaceID string, userID meeting.UserID, access accessAnswer) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.answers[memberIn{workspaceID: workspaceID, userID: userID}] = answering(`{"permissions": ` + permissions + `, "limits": ` + limits + `}`)
+	f.answers[memberIn{workspaceID: workspaceID, userID: userID}] = answering(encoded(access))
+}
+
+func encoded(access accessAnswer) string {
+	body, err := json.Marshal(access)
+	if err != nil {
+		// A slice of strings and two ints always encode: this is a broken test, not a case.
+		panic("encode the fake monolith's answer: " + err.Error())
+	}
+	return string(body)
 }
 
 // refuses makes the fake refuse the token, as the monolith does once it is logged out.
