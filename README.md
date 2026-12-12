@@ -56,6 +56,12 @@ flowchart LR
   ([0045](https://github.com/NikitaSomik/php-workspace-service/blob/main/docs/adr/0045-the-meeting-access-endpoint-is-asked-with-the-members-access-token.md)).
   It keeps the answer in memory for up to 5 minutes until signals are built; then it forgets
   it when the monolith signals a change of the member's access and keeps it up to 15 minutes ([0004](docs/adr/0004-meet-keeps-a-members-access-in-memory-and-forgets-it-on-a-signal.md)).
+- Its tests' fakes of the monolith answer only with the monolith's samples of the
+  meeting-access endpoint, copied byte for byte into `docs/messages/`, a test replacing only
+  the values of fields a sample holds; `bin/compare-monolith-messages` compares the copy
+  with the monolith's `main` in CI on each pull request, on a push to `main` and daily
+  ([0046](https://github.com/NikitaSomik/php-workspace-service/blob/main/docs/adr/0046-a-signal-for-the-services-leaves-as-json-under-a-type-name-of-ours.md),
+  [0050](https://github.com/NikitaSomik/php-workspace-service/blob/main/docs/adr/0050-an-internal-endpoints-answers-have-samples-the-services-fakes-answer-with.md)).
 
 ## What is here now
 
