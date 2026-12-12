@@ -117,8 +117,10 @@ silently.
   a fake of the monolith only with the monolith's samples in `docs/messages/`, through
   `monolithtest`, replacing the values of fields a sample holds (monolith 0050); the fake
   behind the `Rooms` port, and the fake of LiveKit's room service, only what LiveKit's SDK
-  types and documentation allow. A fake answer written from the code under test is a Must
-  fix: the test passes against a behaviour that does not exist.
+  types and documentation allow. A fake answer that contradicts its source, or one written
+  from the code under test, is a Must fix: the test passes against a behaviour that does
+  not exist. A fake answer that names no source and contradicts none is a Should fix: take
+  it from a source, or name the one it follows.
 - The cases that break such code are covered when they apply: `401`, `403`, `404`, `409`,
   `422`, `503`, a webhook twice, a race (run with `-race`, and the race reproduced, not
   hoped for).
