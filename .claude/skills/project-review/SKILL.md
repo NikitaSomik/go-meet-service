@@ -113,6 +113,12 @@ silently.
 - New behaviour has a test through `httptest` and the real router, and a domain rule a unit
   test. PostgreSQL is real; the monolith is a fake HTTP server; LiveKit a fake behind its
   port.
+- A fake answers only what the real dependency can answer, taken from a source of its own:
+  a fake of the monolith only with the monolith's samples in `docs/messages/`, through
+  `monolithtest`, replacing the values of fields a sample holds (monolith 0050); the fake
+  behind the `Rooms` port, and the fake of LiveKit's room service, only what LiveKit's SDK
+  types and documentation allow. A fake answer written from the code under test is a Must
+  fix: the test passes against a behaviour that does not exist.
 - The cases that break such code are covered when they apply: `401`, `403`, `404`, `409`,
   `422`, `503`, a webhook twice, a race (run with `-race`, and the race reproduced, not
   hoped for).

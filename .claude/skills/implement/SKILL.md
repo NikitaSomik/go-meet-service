@@ -84,6 +84,11 @@ plan goes back to Nikita.
   right reason, not on a compile error. A test that does not compile yet fails for no
   reason: give the code its types and empty functions first, then watch the assertion fail.
   No code for a case before its test fails.
+- A fake answers only what the real dependency can answer, taken from a source of its own,
+  never from the code under test: a fake of the monolith only with the monolith's samples in
+  `docs/messages/`, through `monolithtest`, replacing the values of fields a sample holds
+  (monolith 0050); the fake behind the `Rooms` port, and the fake of LiveKit's room service,
+  only what LiveKit's SDK types and documentation allow.
 - A migration, wiring in `cmd/meet`, a rename, a refactor under existing tests and docs
   need no new test first; `make verify` covers them.
 
