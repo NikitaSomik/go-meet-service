@@ -380,6 +380,8 @@ type fakeMonolith struct {
 	server *httptest.Server
 	// t is the test that built the fake, failed when a sample cannot answer what it is told.
 	t *testing.T
+	// The monolith's answers the fake gives on its own.
+	notAMember, membersTokenRefused, serviceTokenRefused monolithtest.Sample
 
 	mu       sync.Mutex
 	answers  map[memberIn]http.Handler
@@ -396,14 +398,16 @@ type memberIn struct {
 func newFakeMonolith(t *testing.T) *fakeMonolith {
 	t.Helper()
 
-	fake := &fakeMonolith{t: t, answers: map[memberIn]http.Handler{}, refused: map[string]bool{}}
-	serviceTokenRefused := monolithtest.SampleOf(t, monolithtest.ServiceTokenRefused)
-	membersTokenRefused := monolithtest.SampleOf(t, monolithtest.MembersTokenRefused)
-	notAMember := monolithtest.SampleOf(t, monolithtest.NotAMember)
+	fake := &fakeMonolith{
+		t:                   t,
+		notAMember:          monolithtest.SampleOf(t, monolithtest.NotAMember),
+		membersTokenRefused: monolithtest.SampleOf(t, monolithtest.MembersTokenRefused),
+		serviceTokenRefused: monolithtest.SampleOf(t, monolithtest.ServiceTokenRefused),
+		answers:             map[memberIn]http.Handler{},
+		refused:             map[string]bool{},
+	}
 	endpoint := http.NewServeMux()
-	endpoint.HandleFunc("GET /internal/v1/workspaces/{id}/meeting-access", func(w http.ResponseWriter, r *http.Request) {
-		fake.answerMeetingAccess(w, r, notAMember, membersTokenRefused)
-	})
+	endpoint.HandleFunc("GET /internal/v1/workspaces/{id}/meeting-access", fake.answerMeetingAccess)
 	fake.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		fake.mu.Lock()
 		fake.asked++
@@ -411,7 +415,7 @@ func newFakeMonolith(t *testing.T) *fakeMonolith {
 		fake.mu.Unlock()
 
 		if r.Header.Get("Authorization") != "Bearer "+serviceToken {
-			serviceTokenRefused.ServeHTTP(w, r)
+			fake.serviceTokenRefused.ServeHTTP(w, r)
 			return
 		}
 		if whatever != nil {
@@ -424,7 +428,7 @@ func newFakeMonolith(t *testing.T) *fakeMonolith {
 	return fake
 }
 
-func (f *fakeMonolith) answerMeetingAccess(w http.ResponseWriter, r *http.Request, notAMember, membersTokenRefused monolithtest.Sample) {
+func (f *fakeMonolith) answerMeetingAccess(w http.ResponseWriter, r *http.Request) {
 	token := r.Header.Get("Member-Access-Token")
 	userID, isAUser := userOfALoggableToken(token)
 
@@ -434,11 +438,11 @@ func (f *fakeMonolith) answerMeetingAccess(w http.ResponseWriter, r *http.Reques
 	f.mu.Unlock()
 
 	if !isAUser || refused {
-		membersTokenRefused.ServeHTTP(w, r)
+		f.membersTokenRefused.ServeHTTP(w, r)
 		return
 	}
 	if !known {
-		handler = notAMember
+		handler = f.notAMember
 	}
 	handler.ServeHTTP(w, r)
 }
@@ -489,7 +493,7 @@ func (f *fakeMonolith) memberWithoutLimitsHas(workspaceID string, userID meeting
 // isNotAMember makes the fake answer, as it does by default, that the user is not a member
 // of the workspace: a member who has left, for one.
 func (f *fakeMonolith) isNotAMember(workspaceID string, userID meeting.UserID) {
-	f.answer(workspaceID, userID, monolithtest.SampleOf(f.t, monolithtest.NotAMember))
+	f.answer(workspaceID, userID, f.notAMember)
 }
 
 func (f *fakeMonolith) answer(workspaceID string, userID meeting.UserID, sample monolithtest.Sample) {

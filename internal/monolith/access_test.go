@@ -70,7 +70,7 @@ func TestOfMemberAsksTheInternalEndpointWithTheServiceTokenAndTheMembersToken(t 
 	notAMember := monolithtest.SampleOf(t, monolithtest.NotAMember)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls <- call{r.Method, r.URL.Path, r.Header.Get("Authorization"), r.Header.Get("Member-Access-Token"), r.Header.Get("Cookie")}
-		_, _ = w.Write(notAMember.Body)
+		notAMember.ServeHTTP(w, r)
 	}))
 	t.Cleanup(server.Close)
 
@@ -230,10 +230,7 @@ func TestOfMemberSaysTheMonolithRefusedTheMembersToken(t *testing.T) {
 func TestOfMemberDoesNotFollowARedirect(t *testing.T) {
 	t.Parallel()
 
-	elsewhere := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(`{"permissions": ["view", "host_meetings"], "limits": null}`))
-	}))
-	t.Cleanup(elsewhere.Close)
+	elsewhere := monolithAnswering(t, monolithtest.SampleOf(t, monolithtest.MemberWithoutLimits))
 	server := httptest.NewServer(http.RedirectHandler(elsewhere.URL, http.StatusFound))
 	t.Cleanup(server.Close)
 

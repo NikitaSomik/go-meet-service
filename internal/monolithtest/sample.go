@@ -49,6 +49,7 @@ func (s Sample) ServeHTTP(w http.ResponseWriter, _ *http.Request) {
 	}
 	w.Header().Set("Content-Type", contentType)
 	w.WriteHeader(s.Status)
+	// A client gone before the body was written has no one to be told.
 	_, _ = w.Write(s.Body)
 }
 
@@ -65,9 +66,6 @@ func Read(answer Answer) (Sample, error) {
 	}
 	if err := json.Unmarshal(content, &file); err != nil {
 		return Sample{}, fmt.Errorf("decode the sample %s: %w", name, err)
-	}
-	if file.Status == 0 || len(file.Body) == 0 {
-		return Sample{}, fmt.Errorf("the sample %s holds no status or no body: %w", name, fs.ErrInvalid)
 	}
 	return Sample{Status: file.Status, Body: file.Body}, nil
 }
@@ -98,7 +96,8 @@ func (s Sample) Replacing(values map[string]any) (Sample, error) {
 	if err != nil {
 		return Sample{}, fmt.Errorf("decode the values: %w", err)
 	}
-	replaced, err := replacedIn(body, replacing, nil)
+	var atTheRoot []string
+	replaced, err := replacedIn(body, replacing, atTheRoot)
 	if err != nil {
 		return Sample{}, err
 	}
@@ -120,25 +119,29 @@ func decoded(content []byte) (any, error) {
 	return value, nil
 }
 
-func replacedIn(held, value any, at []string) (any, error) {
-	where := ""
-	if len(at) > 0 {
-		where = strings.Join(at, ".") + ": "
+// where prefixes a refusal with the path of the field it is about, none at the root.
+func where(at []string) string {
+	if len(at) == 0 {
+		return ""
 	}
+	return strings.Join(at, ".") + ": "
+}
+
+func replacedIn(held, value any, at []string) (any, error) {
 	if typeOf(held) != typeOf(value) {
-		return nil, fmt.Errorf("%sthe sample holds %s, not %s: %w", where, typeOf(held), typeOf(value), ErrNotAnAnswerOfTheMonolith)
+		return nil, fmt.Errorf("%sthe sample holds %s, not %s: %w", where(at), typeOf(held), typeOf(value), ErrNotAnAnswerOfTheMonolith)
 	}
 	switch held := held.(type) {
 	case map[string]any:
-		return replacedFields(held, value.(map[string]any), at, where)
+		return replacedFields(held, value.(map[string]any), at)
 	case []any:
-		return replacedElements(held, value.([]any), at, where)
+		return replacedElements(held, value.([]any), at)
 	default:
 		return value, nil
 	}
 }
 
-func replacedFields(held, values map[string]any, at []string, where string) (map[string]any, error) {
+func replacedFields(held, values map[string]any, at []string) (map[string]any, error) {
 	var unknown []string
 	for name := range values {
 		if _, holds := held[name]; !holds {
@@ -147,7 +150,7 @@ func replacedFields(held, values map[string]any, at []string, where string) (map
 	}
 	if len(unknown) > 0 {
 		slices.Sort(unknown)
-		return nil, fmt.Errorf("%sthe sample holds no field %s: %w", where, strings.Join(unknown, ", "), ErrNotAnAnswerOfTheMonolith)
+		return nil, fmt.Errorf("%sthe sample holds no field %s: %w", where(at), strings.Join(unknown, ", "), ErrNotAnAnswerOfTheMonolith)
 	}
 	replaced := make(map[string]any, len(held))
 	for name, value := range held {
@@ -163,12 +166,12 @@ func replacedFields(held, values map[string]any, at []string, where string) (map
 	return replaced, nil
 }
 
-func replacedElements(held, values []any, at []string, where string) ([]any, error) {
+func replacedElements(held, values []any, at []string) ([]any, error) {
 	if len(held) == 0 && len(values) > 0 {
-		return nil, fmt.Errorf("%sthe sample's list is empty, so the type of its elements is unknown: %w", where, ErrNotAnAnswerOfTheMonolith)
+		return nil, fmt.Errorf("%sthe sample's list is empty, so the type of its elements is unknown: %w", where(at), ErrNotAnAnswerOfTheMonolith)
 	}
 	if len(held) > 0 && len(values) == 0 {
-		return nil, fmt.Errorf("%sthe sample's list holds elements; an empty one is another sample's: %w", where, ErrNotAnAnswerOfTheMonolith)
+		return nil, fmt.Errorf("%sthe sample's list holds elements; an empty one is another sample's: %w", where(at), ErrNotAnAnswerOfTheMonolith)
 	}
 	replaced := make([]any, 0, len(values))
 	for index, value := range values {
