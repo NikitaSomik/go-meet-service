@@ -32,8 +32,8 @@ func TestJoiningAMeetingAnswers200WithLiveKitsAddressAndATokenOfTheMember(t *tes
 			t.Parallel()
 			s := newStand(t)
 			workspaceID := newWorkspaceID()
-			s.monolith.memberHas(workspaceID, owner, ownersPermissions, limitsOfTeam)
-			s.monolith.memberHas(workspaceID, viewer, viewersPermissions, limitsOfTeam)
+			s.monolith.memberHas(workspaceID, owner, ownersPermissions(), limitsOfTeam())
+			s.monolith.memberHas(workspaceID, viewer, viewersPermissions(), limitsOfTeam())
 			id := s.idOfMeetingStartedByOwner(t, workspaceID)
 
 			got := s.joinMeeting(t, s.tokenOf(t, joiner), id)
@@ -50,22 +50,27 @@ func TestTheFirstJoinOpensTheRoomWithTheLimitFixedAtTheStartAndLaterJoinsOpenNon
 	t.Parallel()
 
 	cases := map[string]struct {
-		limits     string
-		wantLimits *meeting.Limits
+		limits        meeting.Limits
+		withoutLimits bool
+		wantLimits    *meeting.Limits
 	}{
-		"a meeting with limits":    {limitsOfTeam, &meeting.Limits{Participants: 10, Minutes: 120}},
-		"a meeting without limits": {noLimits, nil},
+		"a meeting with limits":    {limits: limitsOfTeam(), wantLimits: &meeting.Limits{Participants: 10, Minutes: 120}},
+		"a meeting without limits": {withoutLimits: true, wantLimits: nil},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			s := newStand(t)
 			workspaceID := newWorkspaceID()
-			s.monolith.memberHas(workspaceID, owner, ownersPermissions, c.limits)
+			if c.withoutLimits {
+				s.monolith.memberWithoutLimitsHas(workspaceID, owner, ownersPermissions())
+			} else {
+				s.monolith.memberHas(workspaceID, owner, ownersPermissions(), c.limits)
+			}
 			id := s.idOfMeetingStartedByOwner(t, workspaceID)
 			// The plan changes after the start; the room keeps the limit of the start.
-			s.monolith.memberHas(workspaceID, owner, ownersPermissions, `{"participants": 50, "minutes": 240}`)
-			s.monolith.memberHas(workspaceID, viewer, viewersPermissions, `{"participants": 50, "minutes": 240}`)
+			s.monolith.memberHas(workspaceID, owner, ownersPermissions(), meeting.Limits{Participants: 50, Minutes: 240})
+			s.monolith.memberHas(workspaceID, viewer, viewersPermissions(), meeting.Limits{Participants: 50, Minutes: 240})
 
 			if rooms := s.liveKit.roomsOpened(); len(rooms) != 0 {
 				t.Fatalf("%d rooms were opened before anyone joined, want none", len(rooms))
@@ -91,14 +96,14 @@ func TestJoinsAtOnceOnAMeetingWithoutARoomOpenOneRoom(t *testing.T) {
 	t.Parallel()
 	s := newStand(t)
 	workspaceID := newWorkspaceID()
-	s.monolith.memberHas(workspaceID, owner, ownersPermissions, limitsOfTeam)
+	s.monolith.memberHas(workspaceID, owner, ownersPermissions(), limitsOfTeam())
 	id := s.idOfMeetingStartedByOwner(t, workspaceID)
 
 	// Members of their own, so that each join asks the monolith instead of finding the
 	// answer Meet keeps.
 	joiners := []meeting.UserID{101, 102, 103, 104, 105, 106}
 	for _, joiner := range joiners {
-		s.monolith.memberHas(workspaceID, joiner, viewersPermissions, noLimits)
+		s.monolith.memberWithoutLimitsHas(workspaceID, joiner, viewersPermissions())
 	}
 	askedBeforeTheJoins := s.monolith.timesAsked()
 	// The room stays half opened until every join has been let through by the monolith
@@ -135,7 +140,7 @@ func TestJoiningAMeetingThatHasEndedAnswers409(t *testing.T) {
 			t.Parallel()
 			s := newStand(t)
 			workspaceID := newWorkspaceID()
-			s.monolith.memberHas(workspaceID, owner, ownersPermissions, noLimits)
+			s.monolith.memberWithoutLimitsHas(workspaceID, owner, ownersPermissions())
 			id := s.idOfMeetingStartedByOwner(t, workspaceID)
 			if joinedBefore {
 				if got := s.joinMeeting(t, s.tokenOf(t, owner), id); got.status != http.StatusOK {
@@ -162,23 +167,28 @@ func TestJoiningAMeetingAnswers404OutsideTheUsersReach(t *testing.T) {
 
 	strangers := map[string]struct {
 		joiner      meeting.UserID
-		permissions string
+		isAMember   bool
+		permissions []meeting.Permission
 		ended       bool
 	}{
-		"someone who is not a member of its workspace":    {joiner: stranger, permissions: `[]`},
-		"someone who is not a member, after it has ended": {joiner: stranger, permissions: `[]`, ended: true},
-		"a member who holds no view":                      {joiner: viewer, permissions: `["host_meetings"]`},
-		"its creator after leaving the workspace":         {joiner: owner, permissions: `[]`},
-		"its creator after leaving it, when it has ended": {joiner: owner, permissions: `[]`, ended: true},
+		"someone who is not a member of its workspace":    {joiner: stranger},
+		"someone who is not a member, after it has ended": {joiner: stranger, ended: true},
+		"a member who holds no view":                      {joiner: viewer, isAMember: true, permissions: []meeting.Permission{meeting.PermissionHostMeetings}},
+		"its creator after leaving the workspace":         {joiner: owner},
+		"its creator after leaving it, when it has ended": {joiner: owner, ended: true},
 	}
 	for name, c := range strangers {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			s := newStand(t)
 			workspaceID := newWorkspaceID()
-			s.monolith.memberHas(workspaceID, owner, ownersPermissions, noLimits)
+			s.monolith.memberWithoutLimitsHas(workspaceID, owner, ownersPermissions())
 			id := s.idOfMeetingStartedByOwner(t, workspaceID)
-			s.monolith.memberHas(workspaceID, c.joiner, c.permissions, noLimits)
+			if c.isAMember {
+				s.monolith.memberWithoutLimitsHas(workspaceID, c.joiner, c.permissions)
+			} else {
+				s.monolith.isNotAMember(workspaceID, c.joiner)
+			}
 			s.letKeptAnswersExpire()
 			if c.ended {
 				s.markEndedInTheDatabase(t, id)
@@ -197,14 +207,14 @@ func TestJoiningAMeetingAnswers404OutsideTheUsersReach(t *testing.T) {
 		t.Parallel()
 		s := newStand(t)
 		workspaceID := newWorkspaceID()
-		s.monolith.memberHas(workspaceID, owner, ownersPermissions, noLimits)
-		s.monolith.memberHas(workspaceID, viewer, viewersPermissions, noLimits)
+		s.monolith.memberWithoutLimitsHas(workspaceID, owner, ownersPermissions())
+		s.monolith.memberWithoutLimitsHas(workspaceID, viewer, viewersPermissions())
 		id := s.idOfMeetingStartedByOwner(t, workspaceID)
 		if got := s.joinMeeting(t, s.tokenOf(t, viewer), id); got.status != http.StatusOK {
 			t.Fatalf("join while a member: got %d %s", got.status, got.body)
 		}
 		asked := s.monolith.timesAsked()
-		s.monolith.memberHas(workspaceID, viewer, `[]`, noLimits)
+		s.monolith.isNotAMember(workspaceID, viewer)
 		s.letKeptAnswersExpire()
 
 		got := s.joinMeeting(t, s.tokenOf(t, viewer), id)
@@ -219,7 +229,7 @@ func TestJoiningAMeetingAnswers404OutsideTheUsersReach(t *testing.T) {
 		t.Parallel()
 		s := newStand(t)
 		workspaceID := newWorkspaceID()
-		s.monolith.memberHas(workspaceID, owner, ownersPermissions, noLimits)
+		s.monolith.memberWithoutLimitsHas(workspaceID, owner, ownersPermissions())
 		id := s.idOfMeetingStartedByOwner(t, workspaceID)
 
 		got := s.joinMeeting(t, s.tokenOf(t, owner), strings.ToUpper(id))
@@ -249,12 +259,12 @@ func TestJoiningAMeetingAnswers404OutsideTheUsersReach(t *testing.T) {
 func TestJoiningAMeetingAnswers503WhenTheMonolithDoesNotSay(t *testing.T) {
 	t.Parallel()
 
-	for name, failure := range monolithsFailures() {
+	for name, failure := range monolithsMisbehaviours() {
 		t.Run("the monolith "+name, func(t *testing.T) {
 			t.Parallel()
 			s := newStand(t)
 			workspaceID := newWorkspaceID()
-			s.monolith.memberHas(workspaceID, owner, ownersPermissions, noLimits)
+			s.monolith.memberWithoutLimitsHas(workspaceID, owner, ownersPermissions())
 			id := s.idOfMeetingStartedByOwner(t, workspaceID)
 			s.monolith.answersEveryCallWith(failure)
 			s.letKeptAnswersExpire()
@@ -273,7 +283,7 @@ func TestJoiningAMeetingAnswers503WhileLiveKitDoesNotOpenItsRoom(t *testing.T) {
 	t.Parallel()
 	s := newStand(t)
 	workspaceID := newWorkspaceID()
-	s.monolith.memberHas(workspaceID, owner, ownersPermissions, limitsOfTeam)
+	s.monolith.memberHas(workspaceID, owner, ownersPermissions(), limitsOfTeam())
 	id := s.idOfMeetingStartedByOwner(t, workspaceID)
 	s.liveKit.isDown(true)
 
@@ -294,8 +304,8 @@ func TestJoiningAMeetingAnswers503WhenAnotherJoinIsStillOpeningItsRoom(t *testin
 	t.Parallel()
 	s := newStandWaitingForAMeetingAtMost(t, 50*time.Millisecond)
 	workspaceID := newWorkspaceID()
-	s.monolith.memberHas(workspaceID, owner, ownersPermissions, limitsOfTeam)
-	s.monolith.memberHas(workspaceID, viewer, viewersPermissions, limitsOfTeam)
+	s.monolith.memberHas(workspaceID, owner, ownersPermissions(), limitsOfTeam())
+	s.monolith.memberHas(workspaceID, viewer, viewersPermissions(), limitsOfTeam())
 	id := s.idOfMeetingStartedByOwner(t, workspaceID)
 
 	// The second join arrives while LiveKit is opening the room for the first.
@@ -319,7 +329,7 @@ func TestJoiningAMeetingThatHasARoomDoesNotNeedLiveKit(t *testing.T) {
 	t.Parallel()
 	s := newStand(t)
 	workspaceID := newWorkspaceID()
-	s.monolith.memberHas(workspaceID, owner, ownersPermissions, noLimits)
+	s.monolith.memberWithoutLimitsHas(workspaceID, owner, ownersPermissions())
 	id := s.idOfMeetingStartedByOwner(t, workspaceID)
 	if got := s.joinMeeting(t, s.tokenOf(t, owner), id); got.status != http.StatusOK {
 		t.Fatalf("the first join: got %d %s", got.status, got.body)

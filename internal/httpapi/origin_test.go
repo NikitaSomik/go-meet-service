@@ -33,7 +33,7 @@ func TestABrowsersPostFromAnotherOriginAnswers403AndAsksTheMonolithNothing(t *te
 			t.Parallel()
 			s := newStand(t)
 			workspaceID := newWorkspaceID()
-			s.monolith.memberHas(workspaceID, owner, ownersPermissions, noLimits)
+			s.monolith.memberWithoutLimitsHas(workspaceID, owner, ownersPermissions())
 			id := s.idOfMeetingStartedByOwner(t, workspaceID)
 			s.letKeptAnswersExpire()
 			token := s.tokenOf(t, owner)
@@ -70,7 +70,7 @@ func TestABrowsersPostFromTheApplicationsOriginOrWithoutOneGoesOn(t *testing.T) 
 			t.Parallel()
 			s := newStand(t)
 			workspaceID := newWorkspaceID()
-			s.monolith.memberHas(workspaceID, owner, ownersPermissions, noLimits)
+			s.monolith.memberWithoutLimitsHas(workspaceID, owner, ownersPermissions())
 			token := s.tokenOf(t, owner)
 
 			started := s.do(t, call{
@@ -95,7 +95,7 @@ func TestAReadFromAnotherOriginIsNotCheckedForIt(t *testing.T) {
 	t.Parallel()
 	s := newStand(t)
 	workspaceID := newWorkspaceID()
-	s.monolith.memberHas(workspaceID, owner, ownersPermissions, noLimits)
+	s.monolith.memberWithoutLimitsHas(workspaceID, owner, ownersPermissions())
 	id := s.idOfMeetingStartedByOwner(t, workspaceID)
 
 	got := s.do(t, call{
