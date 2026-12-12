@@ -13,6 +13,7 @@ import (
 
 	"github.com/nikitasomik/go-meet-service/internal/meeting"
 	"github.com/nikitasomik/go-meet-service/internal/monolith"
+	"github.com/nikitasomik/go-meet-service/internal/monolithtest"
 )
 
 const (
@@ -38,42 +39,24 @@ func membersToken() meeting.AccessToken {
 func TestOfMemberGivesWhatTheMonolithAnswers(t *testing.T) {
 	t.Parallel()
 
-	cases := map[string]struct {
-		body string
-		want meeting.MemberAccess
-	}{
-		"a member on a plan with limits": {
-			body: `{"permissions": ["view", "work_on_tasks", "host_meetings"], "limits": {"participants": 10, "minutes": 120}}`,
-			want: meeting.MemberAccess{
-				Permissions: []meeting.Permission{"view", "work_on_tasks", "host_meetings"},
-				Limits:      &meeting.Limits{Participants: 10, Minutes: 120},
-			},
-		},
-		"a member while limits are off": {
-			body: `{"permissions": ["view"], "limits": null}`,
-			want: meeting.MemberAccess{Permissions: []meeting.Permission{"view"}},
-		},
-		"someone who is not a member": {
-			body: `{"permissions": [], "limits": null}`,
-			want: meeting.MemberAccess{Permissions: []meeting.Permission{}},
-		},
+	ownersPermissions := []meeting.Permission{"view", "manage_workspace", "work_on_tasks", "delete_tasks", "manage_billing", "host_meetings"}
+	cases := map[monolithtest.Answer]meeting.MemberAccess{
+		monolithtest.Member:              {Permissions: ownersPermissions, Limits: &meeting.Limits{Participants: 3, Minutes: 40}},
+		monolithtest.MemberWithoutLimits: {Permissions: ownersPermissions},
+		monolithtest.NotAMember:          {Permissions: []meeting.Permission{}},
 	}
-	for name, c := range cases {
-		t.Run(name, func(t *testing.T) {
+	for answer, want := range cases {
+		t.Run(string(answer), func(t *testing.T) {
 			t.Parallel()
 
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-				w.Header().Set("Content-Type", "application/json")
-				_, _ = w.Write([]byte(c.body))
-			}))
-			t.Cleanup(server.Close)
+			server := monolithAnswering(t, monolithtest.SampleOf(t, answer))
 
 			got, err := accessAt(t, server.URL, answersWithin).OfMember(t.Context(), uuid.MustParse(workspaceID), membersToken())
 			if err != nil {
 				t.Fatalf("OfMember: %v", err)
 			}
-			if !reflect.DeepEqual(got, c.want) {
-				t.Errorf("got %+v, want %+v", got, c.want)
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("got %+v, want %+v", got, want)
 			}
 		})
 	}
@@ -84,9 +67,10 @@ func TestOfMemberAsksTheInternalEndpointWithTheServiceTokenAndTheMembersToken(t 
 
 	type call struct{ method, path, authorization, memberAccessToken, cookie string }
 	calls := make(chan call, 1)
+	notAMember := monolithtest.SampleOf(t, monolithtest.NotAMember)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls <- call{r.Method, r.URL.Path, r.Header.Get("Authorization"), r.Header.Get("Member-Access-Token"), r.Header.Get("Cookie")}
-		_, _ = w.Write([]byte(`{"permissions": [], "limits": null}`))
+		_, _ = w.Write(notAMember.Body)
 	}))
 	t.Cleanup(server.Close)
 
@@ -176,7 +160,6 @@ func TestOfMemberDoesNotKnowTheAccessWhenTheMonolithMisbehaves(t *testing.T) {
 		body   string
 	}{
 		"a server error":                             {http.StatusInternalServerError, `{"errors": [{"status": "500", "detail": "Server Error."}]}`},
-		"the service token refused":                  {http.StatusUnauthorized, `{"jsonapi": {"version": "1.1"}, "errors": [{"status": "401", "detail": "Unauthorized."}]}`},
 		"a 401 with another code":                    {http.StatusUnauthorized, `{"errors": [{"status": "401", "detail": "Unauthorized.", "code": "token_expired"}]}`},
 		"a 401 whose body is not JSON":               {http.StatusUnauthorized, `member_access_token_refused`},
 		"a 403 with the member token's code":         {http.StatusForbidden, `{"errors": [{"status": "403", "detail": "Forbidden.", "code": "member_access_token_refused"}]}`},
@@ -214,16 +197,22 @@ func TestOfMemberDoesNotKnowTheAccessWhenTheMonolithMisbehaves(t *testing.T) {
 	}
 }
 
+func TestOfMemberDoesNotKnowTheAccessWhenTheMonolithRefusesMeetsServiceToken(t *testing.T) {
+	t.Parallel()
+
+	server := monolithAnswering(t, monolithtest.SampleOf(t, monolithtest.ServiceTokenRefused))
+
+	got, err := accessAt(t, server.URL, answersWithin).OfMember(t.Context(), uuid.MustParse(workspaceID), membersToken())
+	assertAccessUnknown(t, got, err)
+	if errors.Is(err, meeting.ErrAccessTokenRefused) {
+		t.Errorf("got error %v, which says the member's token was refused and would answer 401", err)
+	}
+}
+
 func TestOfMemberSaysTheMonolithRefusedTheMembersToken(t *testing.T) {
 	t.Parallel()
 
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/vnd.api+json")
-		w.WriteHeader(http.StatusUnauthorized)
-		_, _ = w.Write([]byte(`{"jsonapi": {"version": "1.1"}, "errors": [{"status": "401", "detail": "Member access token refused.",` +
-			` "code": "member_access_token_refused", "title": "Member access token refused"}]}` + "\n"))
-	}))
-	t.Cleanup(server.Close)
+	server := monolithAnswering(t, monolithtest.SampleOf(t, monolithtest.MembersTokenRefused))
 
 	got, err := accessAt(t, server.URL, answersWithin).OfMember(t.Context(), uuid.MustParse(workspaceID), membersToken())
 
@@ -277,6 +266,14 @@ func TestOfMemberDoesNotKnowTheAccessWhenTheMonolithIsDown(t *testing.T) {
 
 	got, err := accessAt(t, server.URL, answersWithin).OfMember(t.Context(), uuid.MustParse(workspaceID), membersToken())
 	assertAccessUnknown(t, got, err)
+}
+
+func monolithAnswering(t *testing.T, sample monolithtest.Sample) *httptest.Server {
+	t.Helper()
+
+	server := httptest.NewServer(sample)
+	t.Cleanup(server.Close)
+	return server
 }
 
 func accessAt(t *testing.T, monolithURL string, answersWithin time.Duration) *monolith.Access {
