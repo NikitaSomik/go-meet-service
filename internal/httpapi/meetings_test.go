@@ -15,6 +15,7 @@ import (
 	"uuid"
 
 	"github.com/nikitasomik/go-meet-service/internal/meeting"
+	"github.com/nikitasomik/go-meet-service/internal/monolithtest"
 )
 
 const (
@@ -347,13 +348,23 @@ func TestStartingAMeetingAnswers413ToABodyTooLargeToBeOne(t *testing.T) {
 	assertAnswer(t, got, http.StatusRequestEntityTooLarge, errorDocument("413", "Content Too Large."))
 }
 
+// monolithsAnswersThatLeaveTheAccessUnknown are the monolith's refusal of Meet's own service
+// token, as the monolith answers it, and the ways a misbehaving monolith fails to say what a
+// member may do.
+func monolithsAnswersThatLeaveTheAccessUnknown(t *testing.T) map[string]http.HandlerFunc {
+	t.Helper()
+
+	answers := map[string]http.HandlerFunc{"refuses Meet's service token": monolithtest.SampleOf(t, monolithtest.ServiceTokenRefused).ServeHTTP}
+	for name, misbehaviour := range monolithsMisbehaviours() {
+		answers[name] = misbehaviour
+	}
+	return answers
+}
+
 // monolithsMisbehaviours are the ways a misbehaving monolith fails to say what a member may do.
 func monolithsMisbehaviours() map[string]http.HandlerFunc {
 	return map[string]http.HandlerFunc{
-		"answers 500": func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusInternalServerError) },
-		"refuses the service token": func(w http.ResponseWriter, _ *http.Request) {
-			w.WriteHeader(http.StatusUnauthorized)
-		},
+		"answers 500":                        func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusInternalServerError) },
 		"answers something that is not JSON": answering(`<html>maintenance</html>`),
 		"answers without permissions":        answering(`{"limits": null}`),
 		"answers limits of nothing":          answering(`{"permissions": ["view", "host_meetings"], "limits": {"participants": 0, "minutes": 0}}`),
@@ -363,7 +374,7 @@ func monolithsMisbehaviours() map[string]http.HandlerFunc {
 func TestStartingAMeetingAnswers503WhenTheMonolithDoesNotSay(t *testing.T) {
 	t.Parallel()
 
-	for name, failure := range monolithsMisbehaviours() {
+	for name, failure := range monolithsAnswersThatLeaveTheAccessUnknown(t) {
 		t.Run("the monolith "+name, func(t *testing.T) {
 			t.Parallel()
 			s := newStand(t)
@@ -509,7 +520,7 @@ func TestReadingAMeetingAnswers404OutsideTheUsersReach(t *testing.T) {
 func TestReadingAMeetingAnswers503WhenTheMonolithDoesNotSay(t *testing.T) {
 	t.Parallel()
 
-	for name, failure := range monolithsMisbehaviours() {
+	for name, failure := range monolithsAnswersThatLeaveTheAccessUnknown(t) {
 		t.Run("the monolith "+name, func(t *testing.T) {
 			t.Parallel()
 			s := newStand(t)

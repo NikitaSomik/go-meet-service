@@ -259,7 +259,7 @@ func TestJoiningAMeetingAnswers404OutsideTheUsersReach(t *testing.T) {
 func TestJoiningAMeetingAnswers503WhenTheMonolithDoesNotSay(t *testing.T) {
 	t.Parallel()
 
-	for name, failure := range monolithsMisbehaviours() {
+	for name, failure := range monolithsAnswersThatLeaveTheAccessUnknown(t) {
 		t.Run("the monolith "+name, func(t *testing.T) {
 			t.Parallel()
 			s := newStand(t)
