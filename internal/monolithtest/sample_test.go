@@ -98,8 +98,8 @@ func TestReplacingReplacesAValueTheSampleHoldsByOneOfItsType(t *testing.T) {
 				t.Errorf("got status %d, want the sample's %d", got.Status, sample.Status)
 			}
 			assertSameJSON(t, got.Body, c.want)
-			if again, _ := monolithtest.Read(c.answer); !reflect.DeepEqual(again, sample) {
-				t.Errorf("the sample changed to %s", sample.Body)
+			if again := monolithtest.SampleOf(t, c.answer); !reflect.DeepEqual(again, sample) {
+				t.Errorf("the sample changed from %s to %s", sample.Body, again.Body)
 			}
 		})
 	}
@@ -202,6 +202,7 @@ func TestASampleIsServedWithItsStatusAndBodyUnderTheMonolithsContentType(t *test
 			sample.ServeHTTP(recorder, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/internal/v1/workspaces/any/meeting-access", nil))
 
 			response := recorder.Result()
+			// A recorder's body is held in memory: closing it cannot fail.
 			defer func() { _ = response.Body.Close() }()
 			body, err := io.ReadAll(response.Body)
 			if err != nil {
