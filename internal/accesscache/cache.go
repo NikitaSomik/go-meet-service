@@ -5,6 +5,7 @@ package accesscache
 import (
 	"context"
 	"slices"
+	"strconv"
 	"sync"
 	"time"
 	"uuid"
@@ -16,13 +17,16 @@ import (
 )
 
 const (
-	memberAccessIsKeptFor = 5 * time.Minute
-	refusalIsKeptFor      = 30 * time.Second
+	// Without the monolith's signals a change of access reaches Meet only when an answer
+	// expires, so an answer is kept no longer than a change may go unseen.
+	memberAccessIsKeptWithoutSignalsFor = 5 * time.Minute
+	memberAccessIsKeptWithSignalsFor    = 15 * time.Minute
+	refusalIsKeptFor                    = 30 * time.Second
 )
 
 // Cache is a meeting.Access in front of another one, the monolith's. It keeps an answer per
-// access token and workspace, never past the token's expiry. An answer the monolith did not
-// give, or a token it refused, is not kept.
+// access token and workspace, never past the token's expiry, and forgets it on the
+// monolith's signal. An answer the monolith did not give, or a token it refused, is not kept.
 type Cache struct {
 	monolith meeting.Access
 	now      func() time.Time
@@ -30,6 +34,10 @@ type Cache struct {
 
 	mu      sync.Mutex
 	answers map[tokenIn]keptAnswer
+	// generation grows with every forget, so that an answer asked for before one and
+	// returned after it is not kept: it may be what the signal said to forget.
+	generation    uint64
+	signalsArrive bool
 }
 
 // tokenIn is what an answer is kept for: a member's token, as the browser sent it, in a
@@ -45,8 +53,10 @@ func (k tokenIn) String() string {
 }
 
 type keptAnswer struct {
-	access meeting.MemberAccess
-	until  time.Time
+	access  meeting.MemberAccess
+	userID  meeting.UserID
+	tokenID string
+	until   time.Time
 }
 
 func New(monolith meeting.Access, now func() time.Time) *Cache {
@@ -54,24 +64,26 @@ func New(monolith meeting.Access, now func() time.Time) *Cache {
 }
 
 // OfMember answers from what is kept, or asks the monolith once for every request that
-// misses the same token in the workspace at the same time.
+// misses the same token in the workspace at the same time, since the last signal.
 func (c *Cache) OfMember(ctx context.Context, workspaceID uuid.UUID, token meeting.AccessToken) (meeting.MemberAccess, error) {
 	asked := tokenIn{workspaceID: workspaceID, token: token.Raw}
-	if access, isKept := c.findKept(asked); isKept {
+	access, isKept, generation := c.findKept(asked)
+	if isKept {
 		return access, nil
 	}
 
 	// The call answers every request waiting for it, so the one that started it leaving
-	// does not end it; the monolith's adapter bounds how long it takes.
+	// does not end it; the monolith's adapter bounds how long it takes. A request after a
+	// signal does not wait for a call asked before it, whose answer may be the one forgotten.
 	callCtx := context.WithoutCancel(ctx)
-	answer, err, _ := c.calls.Do(asked.String(), func() (any, error) {
+	answer, err, _ := c.calls.Do(asked.String()+"#"+strconv.FormatUint(generation, 10), func() (any, error) {
 		// A call for this token may have stored its answer and left the group between
 		// this request's miss and its Do. The window is too narrow for a test to hold open
 		// without a hook in this code; looking again costs a lock.
-		if access, isKept := c.findKept(asked); isKept {
+		if access, isKept, _ := c.findKept(asked); isKept {
 			return access, nil
 		}
-		return c.askAndKeep(callCtx, asked, token)
+		return c.askAndKeep(callCtx, asked, token, generation)
 	})
 	if err != nil {
 		return meeting.MemberAccess{}, err
@@ -79,17 +91,19 @@ func (c *Cache) OfMember(ctx context.Context, workspaceID uuid.UUID, token meeti
 	return copyOf(answer.(meeting.MemberAccess)), nil
 }
 
-func (c *Cache) findKept(asked tokenIn) (meeting.MemberAccess, bool) {
+// findKept also returns the generation it looked in, which an answer asked for after a miss
+// must still be in to be kept.
+func (c *Cache) findKept(asked tokenIn) (meeting.MemberAccess, bool, uint64) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	kept, isKept := c.answers[asked]
 	if !isKept || !c.now().Before(kept.until) {
-		return meeting.MemberAccess{}, false
+		return meeting.MemberAccess{}, false, c.generation
 	}
-	return copyOf(kept.access), true
+	return copyOf(kept.access), true, c.generation
 }
 
-func (c *Cache) askAndKeep(ctx context.Context, asked tokenIn, token meeting.AccessToken) (meeting.MemberAccess, error) {
+func (c *Cache) askAndKeep(ctx context.Context, asked tokenIn, token meeting.AccessToken, generation uint64) (meeting.MemberAccess, error) {
 	access, err := c.monolith.OfMember(ctx, asked.workspaceID, token)
 	if err != nil {
 		return meeting.MemberAccess{}, err
@@ -100,17 +114,23 @@ func (c *Cache) askAndKeep(ctx context.Context, asked tokenIn, token meeting.Acc
 	if !access.IsOfAMember() && !monolith.CanBeAWorkspace(asked.workspaceID) {
 		return access, nil
 	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if generation != c.generation {
+		return access, nil
+	}
 	lifetime := refusalIsKeptFor
 	if access.IsOfAMember() {
-		lifetime = memberAccessIsKeptFor
+		lifetime = memberAccessIsKeptWithoutSignalsFor
+		if c.signalsArrive {
+			lifetime = memberAccessIsKeptWithSignalsFor
+		}
 	}
 	until := c.now().Add(lifetime)
 	if token.ExpiresAt.Before(until) {
 		until = token.ExpiresAt
 	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.answers[asked] = keptAnswer{access: copyOf(access), until: until}
+	c.answers[asked] = keptAnswer{access: copyOf(access), userID: token.UserID, tokenID: token.ID, until: until}
 	return access, nil
 }
 
@@ -153,6 +173,57 @@ func (c *Cache) sweep() {
 	for kept, answer := range c.answers {
 		if !now.Before(answer.until) {
 			delete(c.answers, kept)
+		}
+	}
+}
+
+// ForgetMember forgets every answer kept for the member in the workspace, whatever the token:
+// their access there changed or ended.
+func (c *Cache) ForgetMember(workspaceID uuid.UUID, userID meeting.UserID) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.generation++
+	for kept, answer := range c.answers {
+		if kept.workspaceID == workspaceID && answer.userID == userID {
+			delete(c.answers, kept)
+		}
+	}
+}
+
+// ForgetToken forgets every answer kept for the token with this id, in every workspace: it
+// was logged out.
+func (c *Cache) ForgetToken(tokenID string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.generation++
+	for kept, answer := range c.answers {
+		if answer.tokenID == tokenID {
+			delete(c.answers, kept)
+		}
+	}
+}
+
+// SignalsConnected forgets every answer kept, since a signal sent while none were read is
+// lost, and keeps a member's access 15 minutes from now on.
+func (c *Cache) SignalsConnected() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.generation++
+	clear(c.answers)
+	c.signalsArrive = true
+}
+
+// SignalsLost cuts every answer kept to 5 minutes from now, and keeps new ones 5 minutes,
+// until the signals are connected again.
+func (c *Cache) SignalsLost() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.signalsArrive = false
+	cutTo := c.now().Add(memberAccessIsKeptWithoutSignalsFor)
+	for kept, answer := range c.answers {
+		if cutTo.Before(answer.until) {
+			answer.until = cutTo
+			c.answers[kept] = answer
 		}
 	}
 }

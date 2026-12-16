@@ -32,6 +32,10 @@ type Config struct {
 	// ApplicationOrigin is the origin of the pages that call Meet from a browser, as the
 	// browser writes it in the Origin header.
 	ApplicationOrigin string
+	// RabbitMQURL is where the monolith's signals are read, credentials included.
+	RabbitMQURL string
+	// AccessSignalsExchange is the fanout exchange the monolith sends its signals to.
+	AccessSignalsExchange string
 }
 
 // FromEnv takes the lookup instead of calling os.LookupEnv so that a test can give it an
@@ -47,6 +51,8 @@ func FromEnv(lookupEnv func(name string) (string, bool)) (Config, error) {
 	cfg.LiveKitAPIKey = env.value("LIVEKIT_API_KEY")
 	cfg.LiveKitAPISecret = env.value("LIVEKIT_API_SECRET")
 	applicationOrigin := env.value("APPLICATION_ORIGIN")
+	cfg.RabbitMQURL = env.value("RABBITMQ_URL")
+	cfg.AccessSignalsExchange = env.value("ACCESS_SIGNALS_EXCHANGE")
 	if err := env.missingVariables(); err != nil {
 		return Config{}, err
 	}
@@ -66,6 +72,9 @@ func FromEnv(lookupEnv func(name string) (string, bool)) (Config, error) {
 	}
 	if cfg.ApplicationOrigin, err = webOrigin(applicationOrigin); err != nil {
 		return Config{}, fmt.Errorf("APPLICATION_ORIGIN: %w", err)
+	}
+	if err := isRabbitMQURL(cfg.RabbitMQURL); err != nil {
+		return Config{}, fmt.Errorf("RABBITMQ_URL: %w", err)
 	}
 	return cfg, nil
 }
@@ -166,6 +175,20 @@ func isHostOfAnOrigin(host string) bool {
 		isLetterOrDigit := (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9')
 		return !isLetterOrDigit && !strings.ContainsRune(".-:[]", r)
 	})
+}
+
+// isRabbitMQURL takes the credentials in the URL, where RabbitMQ's client reads them, and
+// never repeats the value in its error.
+func isRabbitMQURL(text string) error {
+	const mustBe = "must be an amqp or amqps URL with a host and no query or fragment, such as amqps://rabbitmq.example.com:5671/%2f with Meet's user and password before the host"
+	parsed, err := url.Parse(text)
+	if err != nil || (parsed.Scheme != "amqp" && parsed.Scheme != "amqps") || parsed.Host == "" {
+		return errors.New(mustBe)
+	}
+	if parsed.RawQuery != "" || parsed.Fragment != "" || parsed.ForceQuery {
+		return errors.New(mustBe)
+	}
+	return nil
 }
 
 // bareURL never repeats the value in its error: a URL may carry credentials. mustBe
