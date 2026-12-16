@@ -2,7 +2,7 @@
 
 - Status: accepted
 - Date: YYYY-MM-DD — when the decision reached `main`, taken from git history
-- Implemented in: #10 (step 1), #12 (keys), #NN (signals)
+- Implemented in: #10 (step 1), #12 (keys), #25 (signals)
 
 ## Context
 
