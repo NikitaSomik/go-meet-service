@@ -73,7 +73,7 @@ func FromEnv(lookupEnv func(name string) (string, bool)) (Config, error) {
 	if cfg.ApplicationOrigin, err = webOrigin(applicationOrigin); err != nil {
 		return Config{}, fmt.Errorf("APPLICATION_ORIGIN: %w", err)
 	}
-	if err := isRabbitMQURL(cfg.RabbitMQURL); err != nil {
+	if err := checkRabbitMQURL(cfg.RabbitMQURL); err != nil {
 		return Config{}, fmt.Errorf("RABBITMQ_URL: %w", err)
 	}
 	return cfg, nil
@@ -177,9 +177,10 @@ func isHostOfAnOrigin(host string) bool {
 	})
 }
 
-// isRabbitMQURL takes the credentials in the URL, where RabbitMQ's client reads them, and
-// never repeats the value in its error.
-func isRabbitMQURL(text string) error {
+// checkRabbitMQURL refuses what is not a RabbitMQ address. Unlike bareURL it takes
+// credentials, which RabbitMQ's client reads from the URL, and like it never repeats the
+// value in its error.
+func checkRabbitMQURL(text string) error {
 	const mustBe = "must be an amqp or amqps URL with a host and no query or fragment, such as amqps://rabbitmq.example.com:5671/%2f with Meet's user and password before the host"
 	parsed, err := url.Parse(text)
 	if err != nil || (parsed.Scheme != "amqp" && parsed.Scheme != "amqps") || parsed.Host == "" {

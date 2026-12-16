@@ -16,9 +16,11 @@ import (
 const (
 	// A reconnect waits a random delay below a ceiling, so that the instances of Meet do
 	// not all reconnect, empty their answers and ask the monolith again at once. The ceiling
-	// doubles with each wait until a connection holds, up to the last.
+	// doubles with each wait, up to the last, until a connection holds: a broker that takes
+	// connections and drops them at once would otherwise empty the answers every few seconds.
 	firstReconnectWithin = 5 * time.Second
 	lastReconnectWithin  = time.Minute
+	connectionHoldsAfter = time.Minute
 )
 
 var errConnectionLost = errors.New("the connection to the broker was lost")
@@ -60,6 +62,7 @@ type Consumer struct {
 	// randomBelow draws a number in [0, n), as math/rand/v2's Int64N does.
 	randomBelow func(n int64) int64
 	after       func(time.Duration) <-chan time.Time
+	now         func() time.Time
 	logger      *slog.Logger
 }
 
@@ -68,9 +71,10 @@ func NewConsumer(
 	answers Answers,
 	randomBelow func(n int64) int64,
 	after func(time.Duration) <-chan time.Time,
+	now func() time.Time,
 	logger *slog.Logger,
 ) *Consumer {
-	return &Consumer{broker: broker, answers: answers, randomBelow: randomBelow, after: after, logger: logger}
+	return &Consumer{broker: broker, answers: answers, randomBelow: randomBelow, after: after, now: now, logger: logger}
 }
 
 // Follow reads the signals until ctx ends, reconnecting whenever the connection is lost or
@@ -91,28 +95,39 @@ func (c *Consumer) Follow(ctx context.Context) {
 		isFirstConnection = false
 
 		subscription, err := c.broker.Subscribe(ctx)
-		if ctx.Err() != nil {
-			return
-		}
 		if err != nil {
+			if ctx.Err() != nil {
+				return
+			}
 			c.logger.WarnContext(ctx, "could not connect to the signals; answers are kept 5 minutes until they connect",
 				"error", err, "retry_within", ceiling.String())
 			continue
 		}
-		ceiling = firstReconnectWithin
+		if ctx.Err() != nil {
+			c.close(ctx, subscription)
+			return
+		}
 		c.answers.SignalsConnected()
+		connectedAt := c.now()
 		c.logger.InfoContext(ctx, "the signals are connected; every answer kept was forgotten")
 
 		lost := c.read(ctx, subscription)
-		if err := subscription.Close(); err != nil {
-			c.logger.WarnContext(ctx, "could not close the connection to the signals", "error", err)
-		}
+		c.close(ctx, subscription)
 		if ctx.Err() != nil {
 			return
 		}
 		c.answers.SignalsLost()
+		if !c.now().Before(connectedAt.Add(connectionHoldsAfter)) {
+			ceiling = firstReconnectWithin
+		}
 		c.logger.WarnContext(ctx, "the signals are lost; answers are cut to 5 minutes until they are back",
 			"error", lost, "retry_within", ceiling.String())
+	}
+}
+
+func (c *Consumer) close(ctx context.Context, subscription Subscription) {
+	if err := subscription.Close(); err != nil {
+		c.logger.WarnContext(ctx, "could not close the connection to the signals", "error", err)
 	}
 }
 

@@ -66,6 +66,8 @@ type fakeBroker struct {
 	journal *journal
 	mu      sync.Mutex
 	answers []any
+	// whileSubscribing runs inside each Subscribe that hands over a subscription.
+	whileSubscribing func()
 }
 
 func (b *fakeBroker) Subscribe(ctx context.Context) (accesssignals.Subscription, error) {
@@ -77,6 +79,7 @@ func (b *fakeBroker) Subscribe(ctx context.Context) (accesssignals.Subscription,
 	}
 	answer := b.answers[0]
 	b.answers = b.answers[1:]
+	whileSubscribing := b.whileSubscribing
 	b.mu.Unlock()
 
 	if err, refused := answer.(error); refused {
@@ -84,6 +87,9 @@ func (b *fakeBroker) Subscribe(ctx context.Context) (accesssignals.Subscription,
 		return nil, err
 	}
 	b.journal.write("subscribed")
+	if whileSubscribing != nil {
+		whileSubscribing()
+	}
 	return answer.(*fakeSubscription), nil
 }
 
@@ -189,11 +195,31 @@ func (b *lockedBuffer) String() string {
 	return b.buf.String()
 }
 
+type clock struct {
+	mu  sync.Mutex
+	now time.Time
+}
+
+func (c *clock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.now
+}
+
+func (c *clock) passes(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.now = c.now.Add(d)
+}
+
 type stand struct {
 	journal *journal
 	broker  *fakeBroker
 	delays  *delays
+	clock   *clock
 	logs    *lockedBuffer
+	// stopping ends the consumer's context, without waiting for it.
+	stopping context.CancelFunc
 }
 
 func newStand() *stand {
@@ -202,6 +228,7 @@ func newStand() *stand {
 		journal: j,
 		broker:  &fakeBroker{journal: j},
 		delays:  &delays{draw: theLargest},
+		clock:   &clock{now: time.Date(2126, time.November, 14, 10, 0, 0, 0, time.UTC)},
 		logs:    &lockedBuffer{},
 	}
 }
@@ -227,9 +254,11 @@ func (s *stand) follow(t *testing.T) (stop func()) {
 		fakeAnswers{journal: s.journal},
 		s.delays.randomBelow,
 		s.delays.after,
+		s.clock.Now,
 		slog.New(slog.NewJSONHandler(s.logs, nil)),
 	)
 	ctx, cancel := context.WithCancel(t.Context())
+	s.stopping = cancel
 	followed := make(chan struct{})
 	go func() {
 		defer close(followed)
@@ -494,7 +523,7 @@ func TestAnAcknowledgementThatFailsIsALostConnection(t *testing.T) {
 	})
 }
 
-func TestTheDelayBeforeAReconnectIsDrawnBelowACeilingThatDoublesWithEachRefusalUpToAMinute(t *testing.T) {
+func TestTheDelayBeforeAReconnectIsDrawnBelowACeilingThatDoublesUntilAConnectionHoldsUpToAMinute(t *testing.T) {
 	t.Parallel()
 
 	refused := errors.New("connection refused")
@@ -504,7 +533,7 @@ func TestTheDelayBeforeAReconnectIsDrawnBelowACeilingThatDoublesWithEachRefusalU
 	}{
 		"the largest delay drawn": {theLargest, []time.Duration{
 			5*time.Second - 1, 10*time.Second - 1, 20*time.Second - 1, 40*time.Second - 1,
-			time.Minute - 1, time.Minute - 1, 5*time.Second - 1,
+			time.Minute - 1, time.Minute - 1, time.Minute - 1,
 		}},
 		"no delay drawn": {func(int64) int64 { return 0 }, []time.Duration{0, 0, 0, 0, 0, 0, 0}},
 	}
@@ -525,7 +554,7 @@ func TestTheDelayBeforeAReconnectIsDrawnBelowACeilingThatDoublesWithEachRefusalU
 				ceilings, waited := s.delays.read()
 				wantCeilings := []time.Duration{
 					5 * time.Second, 10 * time.Second, 20 * time.Second, 40 * time.Second,
-					time.Minute, time.Minute, 5 * time.Second,
+					time.Minute, time.Minute, time.Minute,
 				}
 				if !slices.Equal(ceilings, wantCeilings) {
 					t.Errorf("drew below %v, want below %v", ceilings, wantCeilings)
@@ -539,6 +568,56 @@ func TestTheDelayBeforeAReconnectIsDrawnBelowACeilingThatDoublesWithEachRefusalU
 			})
 		})
 	}
+}
+
+func TestTheCeilingGoesBackToFiveSecondsOnceAConnectionHeldAMinute(t *testing.T) {
+	t.Parallel()
+
+	cases := map[string]struct {
+		held        time.Duration
+		nextCeiling time.Duration
+	}{
+		"lost just short of a minute": {held: time.Minute - time.Nanosecond, nextCeiling: 20 * time.Second},
+		"lost after a minute":         {held: time.Minute, nextCeiling: 5 * time.Second},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				s := newStand()
+				first, held := s.newSubscription(), s.newSubscription()
+				first.lose()
+				s.brokerAnswers(first, errors.New("connection refused"), held)
+				stop := s.follow(t)
+				synctest.Wait()
+
+				s.clock.passes(c.held)
+				held.lose()
+				synctest.Wait()
+				stop()
+
+				ceilings, _ := s.delays.read()
+				want := []time.Duration{5 * time.Second, 10 * time.Second, c.nextCeiling}
+				if !slices.Equal(ceilings, want) {
+					t.Errorf("drew below %v, want below %v", ceilings, want)
+				}
+			})
+		})
+	}
+}
+
+func TestAConnectionOpenedAsTheConsumerStopsIsClosed(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		s := newStand()
+		s.brokerAnswers(s.newSubscription())
+		s.broker.whileSubscribing = func() { s.stopping() }
+		stop := s.follow(t)
+		synctest.Wait()
+		stop()
+
+		assertJournal(t, s.journal.read(), []string{"subscribed", "closed"})
+	})
 }
 
 func TestARefusalAtStartIsRetriedAfterADelay(t *testing.T) {

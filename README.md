@@ -102,8 +102,9 @@ handed to the requests that waited for it and not kept. A message Meet cannot re
 logged and forgets nothing. While RabbitMQ is down, or the connection is lost, Meet goes on
 serving: every answer kept is cut to 5 minutes from the loss, new ones are kept 5 minutes,
 and Meet reconnects after a random delay below 5 seconds, a bound that doubles with each
-failed attempt up to a minute, forgets every answer kept, and then reads again. A member removed while in a
-meeting stays in its room; their next start, read or join is refused.
+attempt up to a minute until a connection holds a minute, forgets every answer kept, and
+then reads again. A member
+removed while in a meeting stays in its room; their next start, read or join is refused.
 
 A meeting with a limit of minutes is ended by Meet when they are up, counted from its
 start, and its room is closed. Meet looks for such meetings every ten seconds and once
@@ -179,9 +180,9 @@ make up-with-monolith
 to the monolith's network, `workspace-network`, where its nginx finds it, and sets
 `MONOLITH_URL` to port 8080 of that nginx, the only port where it answers the internal
 endpoints, and `RABBITMQ_URL` to the monolith's RabbitMQ. Both stacks have a `db`, so Meet
-reaches its own as `meet-db`: on two networks a bare `db` could be either. Stop Meet before the monolith, whose network cannot be removed
-while `meet` is on it, and run `make up-with-monolith` again after the monolith's stack is
-recreated.
+reaches its own as `meet-db`: on two networks a bare `db` could be either. Stop Meet before
+the monolith, whose network cannot be removed while `meet` is on it, and run
+`make up-with-monolith` again after the monolith's stack is recreated.
 
 LiveKit is told two things in `compose.yaml`, and needs both wherever it runs: to send its
 webhooks to Meet's `/internal/v1/livekit/webhook`, signed with the key Meet holds, and not

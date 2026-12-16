@@ -118,6 +118,7 @@ func serve(ctx context.Context, lookupEnv func(string) (string, bool), logger *s
 		access,
 		rand.Int64N,
 		time.After,
+		time.Now,
 		logger,
 	)
 	following, stopFollowing := context.WithCancel(ctx)
