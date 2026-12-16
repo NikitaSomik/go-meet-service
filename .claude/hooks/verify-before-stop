@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Stop hook: while bin/verify-fast fails, Claude keeps working. A cloud session may have no
+# database for the tests: there Claude is asked once to start it, and may then stop, saying
+# in its report that the checks did not run.
+set -uo pipefail
+input=$(cat)
+cd "$CLAUDE_PROJECT_DIR" || exit 0
+
+if [ "${CLAUDE_CODE_REMOTE:-}" = true ] && ! docker compose ps --status running --services 2>/dev/null | grep -qx db; then
+    base=$(git merge-base HEAD origin/main 2>/dev/null || echo HEAD)
+    if git diff --quiet "$base" && [ -z "$(git ls-files --others --exclude-standard)" ]; then
+        exit 0
+    fi
+    if grep -q '"stop_hook_active": *true' <<<"$input"; then
+        exit 0
+    fi
+    echo "The database is not running, so bin/verify-fast did not run. Start it with 'make up' and finish again; if it cannot start in this session, say in the report that the checks did not run." >&2
+    exit 2
+fi
+
+bin/verify-fast >&2 || exit 2

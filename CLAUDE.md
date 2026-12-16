@@ -142,12 +142,13 @@ editing and follow the `dead-end` skill.
 
 In `.claude/settings.json`:
 
-- Deny rules keep the check configs (`.golangci.yml`), CI, the Makefile and
-  `bin/verify-fast` unedited, and refuse commands that throw away work or data, such as
-  `docker compose down -v`. `git push`, opening a pull request, `go get` and
-  `go mod tidy` ask first.
+- Deny rules keep the check configs (`.golangci.yml`), CI, the Makefile,
+  `bin/verify-fast` and `.claude/hooks/` unedited, and refuse commands that throw away
+  work or data, such as `docker compose down -v`. `git push`, opening a pull request,
+  `go get` and `go mod tidy` ask first.
 - After each edit a hook runs `gofmt` on the Go code.
-- Before Claude finishes, a hook runs `bin/verify-fast`; while it fails, Claude keeps
-  working.
+- Before Claude finishes, `.claude/hooks/verify-before-stop` runs `bin/verify-fast`; while
+  it fails, Claude keeps working. In a cloud session without the database it asks once for
+  `make up`; if the database cannot start, the report says the checks did not run.
 
 The rails are changed by Nikita.
