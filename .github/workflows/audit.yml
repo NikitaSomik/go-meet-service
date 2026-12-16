@@ -1,0 +1,29 @@
+name: Audit
+
+# An advisory published between pushes leaves main vulnerable with nobody told: this runs the
+# audit of CI on main every morning, and a failed scheduled run is mailed to the owner.
+on:
+  schedule:
+    - cron: '17 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    name: Dependencies of main
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+
+      - name: Check dependencies for known vulnerabilities
+        run: make vuln
