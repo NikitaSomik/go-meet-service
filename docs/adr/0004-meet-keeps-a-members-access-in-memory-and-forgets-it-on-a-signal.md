@@ -1,8 +1,8 @@
 # 0004. Meet keeps a member's access in memory for minutes, and forgets it on the monolith's signal
 
-- Status: proposed
+- Status: accepted
 - Date: YYYY-MM-DD — when the decision reached `main`, taken from git history
-- Implemented in: #10 (step 1), #12 (keys)
+- Implemented in: #10 (step 1), #12 (keys), #25 (signals)
 
 ## Context
 
@@ -38,9 +38,23 @@ and `monolith.Access` answers it over HTTP within 2 seconds.
   workspace, or a token. Each forget raises a generation counter, so that an answer asked
   before the signal and returned after it is not stored. While the consumer is
   disconnected, no answer lives more than 5 minutes; it reconnects after a random delay and
-  empties the cache before it reads. RabbitMQ is reached with `github.com/rabbitmq/amqp091-go`, a new
-  dependency agreed with this record. With signals, an answer with permissions lives 15
-  minutes.
+  empties the cache before it reads. RabbitMQ is reached with
+  `github.com/rabbitmq/amqp091-go`, a new dependency agreed with this record. With signals,
+  an answer with permissions lives 15 minutes. The generation is also part of the key that
+  concurrent misses share, so that a request after a signal does not wait for a call asked
+  before it. The consumer port is a `Broker` that subscribes and a `Subscription` that
+  hands over deliveries; its RabbitMQ adapter declares the exchange as the monolith does
+  (fanout, durable), a server-named queue that is exclusive and deleted with the
+  connection, and acknowledges each signal once its forget is done. A signal of a type Meet
+  does not read, or a body it cannot parse, is logged and acknowledged and forgets nothing;
+  a field it does not know is ignored (monolith
+  [0046](https://github.com/NikitaSomik/php-workspace-service/blob/main/docs/adr/0046-a-signal-for-the-services-leaves-as-json-under-a-type-name-of-ours.md)).
+  The first connection at start is not delayed; each later one waits a delay drawn
+  uniformly below a ceiling of 5 seconds that doubles with each wait, up to a minute, and
+  goes back to 5 seconds once a connection has held a minute, so that a broker that takes
+  connections and drops them at once does not empty the answers every few seconds. The
+  counts of signals, unparsed messages, connections and emptyings are logged for now and
+  become metrics with ticket 014, as the hits and misses did.
 - **Keys (step 2).** Once the endpoint is asked with the member's access token (monolith
   0045), the port takes the token instead of the user id, and answers are kept per token and
   workspace.
@@ -71,6 +85,12 @@ and `monolith.Access` answers it over HTTP within 2 seconds.
   for seconds after.
 - Meet runs one more goroutine, the sweep, and with step 2 a RabbitMQ connection, each with
   an owner that stops it.
+- Meet needs RabbitMQ from step 2 on, but does not stop without it: while the broker is
+  down or refuses Meet, every answer lives at most 5 minutes, as in step 1, and the
+  consumer keeps reconnecting.
+- A broker restart makes every instance empty its answers once, within a minute of each
+  other at most, so the monolith takes one miss per active member per instance spread over
+  that time.
 - Tests cover: a hit and a miss; two concurrent misses making one call; a refusal kept 30
   seconds and an answer kept 5 minutes; a failure not kept; with step 2, a signal while a
   call is in flight, a disconnect that shortens answers to 5 minutes, and a reconnect

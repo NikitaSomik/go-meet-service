@@ -19,7 +19,7 @@ func tenOClock() time.Time {
 	return time.Date(2126, time.November, 14, 10, 0, 0, 0, time.UTC)
 }
 
-func TestVerifyGivesTheTokenAsSentWithItsUserAndExpiry(t *testing.T) {
+func TestVerifyGivesTheTokenAsSentWithItsIDUserAndExpiry(t *testing.T) {
 	t.Parallel()
 	key := newSigningKey(t)
 	expiresAt := tenOClock().Add(15 * time.Minute)
@@ -30,8 +30,8 @@ func TestVerifyGivesTheTokenAsSentWithItsUserAndExpiry(t *testing.T) {
 		t.Fatalf("Verify: %v", err)
 	}
 
-	want := meeting.AccessToken{Raw: token, UserID: 7, ExpiresAt: expiresAt}
-	if got.Raw != want.Raw || got.UserID != want.UserID || !got.ExpiresAt.Equal(want.ExpiresAt) {
+	want := meeting.AccessToken{Raw: token, ID: "a1b2", UserID: 7, ExpiresAt: expiresAt}
+	if got.Raw != want.Raw || got.ID != want.ID || got.UserID != want.UserID || !got.ExpiresAt.Equal(want.ExpiresAt) {
 		t.Errorf("got %#v, want %#v", got, want)
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math/rand/v2"
 	"net/http"
 	"os"
 	"os/signal"
@@ -16,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/nikitasomik/go-meet-service/internal/accesscache"
+	"github.com/nikitasomik/go-meet-service/internal/accesssignals"
 	"github.com/nikitasomik/go-meet-service/internal/accesstoken"
 	"github.com/nikitasomik/go-meet-service/internal/config"
 	"github.com/nikitasomik/go-meet-service/internal/httpapi"
@@ -108,6 +110,26 @@ func serve(ctx context.Context, lookupEnv func(string) (string, bool), logger *s
 	defer func() {
 		sweepTicker.Stop()
 		stopSweeping()
+	}()
+
+	// Until the signals connect, and while they are lost, an answer is kept 5 minutes.
+	signals := accesssignals.NewConsumer(
+		accesssignals.NewRabbitMQ(cfg.RabbitMQURL, cfg.AccessSignalsExchange),
+		access,
+		rand.Int64N,
+		time.After,
+		time.Now,
+		logger,
+	)
+	following, stopFollowing := context.WithCancel(ctx)
+	followed := make(chan struct{})
+	go func() {
+		defer close(followed)
+		signals.Follow(following)
+	}()
+	defer func() {
+		stopFollowing()
+		<-followed
 	}()
 	meetings := postgres.NewMeetings(db, meetingIsWaitedForAtMost)
 	reader := meeting.NewReader(access, meetings)

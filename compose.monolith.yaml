@@ -2,6 +2,7 @@ services:
   meet:
     environment:
       MONOLITH_URL: http://nginx:8080
+      RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672/%2f
     networks:
       - default
       - workspace-network

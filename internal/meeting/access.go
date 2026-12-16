@@ -40,9 +40,11 @@ func (e *AccessUnknownError) Unwrap() []error {
 type UserID int64
 
 // AccessToken is a member's access token that Meet has verified: the token as the browser
-// sent it, which the monolith is asked with, the user it names and when it expires.
+// sent it, which the monolith is asked with, its id, the user it names and when it expires.
 type AccessToken struct {
-	Raw       string
+	Raw string
+	// ID is the token's "jti", by which the monolith names a token logged out.
+	ID        string
 	UserID    UserID
 	ExpiresAt time.Time
 }

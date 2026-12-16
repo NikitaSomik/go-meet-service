@@ -61,6 +61,10 @@ func TestRunStopsAtStartWhenTheDatabaseURLIsNotOne(t *testing.T) {
 			return "meet-api-secret-for-tests", true
 		case "APPLICATION_ORIGIN":
 			return "http://localhost", true
+		case "RABBITMQ_URL":
+			return "amqp://guest:guest@rabbitmq:5672/%2f", true
+		case "ACCESS_SIGNALS_EXCHANGE":
+			return "access_signals", true
 		}
 		return "", false
 	}

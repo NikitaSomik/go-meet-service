@@ -1,6 +1,7 @@
-// Package monolithtest gives tests the answers of the monolith's meeting-access endpoint
-// from the monolith's own samples, copied byte for byte into docs/messages/ (monolith ADR
-// 0050), so that a fake of the monolith answers only what the monolith answers.
+// Package monolithtest gives tests the answers of the monolith's meeting-access endpoint,
+// and the bodies of its signals, from the monolith's own samples, copied byte for byte into
+// docs/messages/ (monolith ADR 0046, 0050), so that a fake of the monolith answers and
+// sends only what the monolith does.
 package monolithtest
 
 import (
@@ -229,4 +230,60 @@ func Replaced(t *testing.T, answer Answer, values map[string]any) Sample {
 		t.Fatalf("the monolith's sample: %v", err)
 	}
 	return sample
+}
+
+// Signal names a signal the monolith keeps a sample of, by its type name.
+type Signal string
+
+const (
+	MembershipEnded          Signal = "workspace.membership_ended"
+	MemberPermissionsChanged Signal = "workspace.member_permissions_changed"
+	LoggedOut                Signal = "auth.logged_out"
+)
+
+// ReadSignal reads the body of the signal as the monolith sends it.
+func ReadSignal(signal Signal) ([]byte, error) {
+	name := string(signal) + ".sample.json"
+	body, err := fs.ReadFile(os.DirFS(messagesDir()), name)
+	if err != nil {
+		return nil, fmt.Errorf("read the sample %s: %w", name, err)
+	}
+	return body, nil
+}
+
+// ReplacingInSignal reads the body of the signal with the values of fields it holds
+// replaced, as Replacing does for an answer.
+func ReplacingInSignal(signal Signal, values map[string]any) ([]byte, error) {
+	body, err := ReadSignal(signal)
+	if err != nil {
+		return nil, err
+	}
+	replaced, err := Sample{Body: body}.Replacing(values)
+	if err != nil {
+		return nil, err
+	}
+	return replaced.Body, nil
+}
+
+// SignalOf reads the body of the signal, failing the test when it cannot.
+func SignalOf(t *testing.T, signal Signal) []byte {
+	t.Helper()
+
+	body, err := ReadSignal(signal)
+	if err != nil {
+		t.Fatalf("the monolith's sample: %v", err)
+	}
+	return body
+}
+
+// ReplacedInSignal reads the body of the signal with the values replaced, failing the test
+// when it cannot.
+func ReplacedInSignal(t *testing.T, signal Signal, values map[string]any) []byte {
+	t.Helper()
+
+	body, err := ReplacingInSignal(signal, values)
+	if err != nil {
+		t.Fatalf("the monolith's sample: %v", err)
+	}
+	return body
 }

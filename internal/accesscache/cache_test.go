@@ -47,6 +47,7 @@ func tokenOf(userID meeting.UserID) meeting.AccessToken {
 func tokenExpiringAt(userID meeting.UserID, expiresAt time.Time) meeting.AccessToken {
 	return meeting.AccessToken{
 		Raw:       fmt.Sprintf("the access token of user %d until %s", userID, expiresAt.Format(time.RFC3339Nano)),
+		ID:        fmt.Sprintf("the id of the token of user %d until %s", userID, expiresAt.Format(time.RFC3339Nano)),
 		UserID:    userID,
 		ExpiresAt: expiresAt,
 	}
@@ -57,6 +58,7 @@ func tokenExpiringAt(userID meeting.UserID, expiresAt time.Time) meeting.AccessT
 func tokenOnASecondDeviceOf(userID meeting.UserID) meeting.AccessToken {
 	token := tokenOf(userID)
 	token.Raw += " on a second device"
+	token.ID += " on a second device"
 	return token
 }
 

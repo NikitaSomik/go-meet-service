@@ -13,6 +13,7 @@ services:
       LIVEKIT_API_KEY: devkey
       LIVEKIT_API_SECRET: secret
       APPLICATION_ORIGIN: http://localhost
+      ACCESS_SIGNALS_EXCHANGE: access_signals
     ports:
       - "127.0.0.1:${MEET_HOST_PORT:-8081}:8080"
     depends_on:

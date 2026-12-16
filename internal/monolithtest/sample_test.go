@@ -230,3 +230,49 @@ func assertSameJSON(t *testing.T, got []byte, want string) {
 		t.Errorf("got %s, want %s", got, want)
 	}
 }
+
+func TestReadSignalGivesTheBodyTheMonolithSends(t *testing.T) {
+	t.Parallel()
+
+	cases := map[monolithtest.Signal]string{
+		monolithtest.MembershipEnded:          `{"workspace_id": "0193f2d4-5b7a-7c3e-9a1b-2c4d6e8f0a1b", "user_id": 42}`,
+		monolithtest.MemberPermissionsChanged: `{"workspace_id": "0193f2d4-5b7a-7c3e-9a1b-2c4d6e8f0a1b", "user_id": 42}`,
+		monolithtest.LoggedOut:                `{"jti": "8f3a6c1e9b2d4f70a5c8e1b3d6f9a2c4"}`,
+	}
+	for signal, want := range cases {
+		t.Run(string(signal), func(t *testing.T) {
+			t.Parallel()
+
+			got, err := monolithtest.ReadSignal(signal)
+			if err != nil {
+				t.Fatalf("ReadSignal: %v", err)
+			}
+			assertSameJSON(t, got, want)
+		})
+	}
+}
+
+func TestReadSignalRefusesASignalWithoutASample(t *testing.T) {
+	t.Parallel()
+
+	if _, err := monolithtest.ReadSignal("workspace.plan_changed"); err == nil {
+		t.Error("got no error, want one for a signal without a sample")
+	}
+}
+
+func TestReplacingInASignalReplacesOnlyValuesOfFieldsItHolds(t *testing.T) {
+	t.Parallel()
+
+	got, err := monolithtest.ReplacingInSignal(monolithtest.MembershipEnded, map[string]any{"user_id": 7})
+	if err != nil {
+		t.Fatalf("ReplacingInSignal: %v", err)
+	}
+	assertSameJSON(t, got, `{"workspace_id": "0193f2d4-5b7a-7c3e-9a1b-2c4d6e8f0a1b", "user_id": 7}`)
+
+	if _, err := monolithtest.ReplacingInSignal(monolithtest.LoggedOut, map[string]any{"user_id": 7}); !errors.Is(err, monolithtest.ErrNotAnAnswerOfTheMonolith) {
+		t.Errorf("got %v for a field the sample does not hold, want monolithtest.ErrNotAnAnswerOfTheMonolith", err)
+	}
+	if _, err := monolithtest.ReplacingInSignal(monolithtest.LoggedOut, map[string]any{"jti": 7}); !errors.Is(err, monolithtest.ErrNotAnAnswerOfTheMonolith) {
+		t.Errorf("got %v for a value of another type, want monolithtest.ErrNotAnAnswerOfTheMonolith", err)
+	}
+}

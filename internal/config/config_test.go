@@ -36,6 +36,8 @@ func complete(t *testing.T, changed map[string]string) map[string]string {
 		"LIVEKIT_API_KEY":         "meet-api-key-for-tests",
 		"LIVEKIT_API_SECRET":      "meet-api-secret-for-tests",
 		"APPLICATION_ORIGIN":      "https://app.example.com",
+		"RABBITMQ_URL":            "amqp://meet:meet-broker-password-for-tests@rabbitmq:5672/%2f",
+		"ACCESS_SIGNALS_EXCHANGE": "access_signals",
 	}
 	maps.Copy(env, changed)
 	return env
@@ -98,6 +100,12 @@ func TestFromEnvReadsEveryVariable(t *testing.T) {
 	if cfg.ApplicationOrigin != "https://app.example.com" {
 		t.Errorf("got ApplicationOrigin %q, want https://app.example.com", cfg.ApplicationOrigin)
 	}
+	if cfg.RabbitMQURL != "amqp://meet:meet-broker-password-for-tests@rabbitmq:5672/%2f" {
+		t.Error("got another RabbitMQURL than the one in the environment")
+	}
+	if cfg.AccessSignalsExchange != "access_signals" {
+		t.Errorf("got AccessSignalsExchange %q, want access_signals", cfg.AccessSignalsExchange)
+	}
 }
 
 func TestFromEnvTakesTheApplicationsOriginAsABrowserWritesIt(t *testing.T) {
@@ -123,6 +131,20 @@ func TestFromEnvTakesTheApplicationsOriginAsABrowserWritesIt(t *testing.T) {
 			}
 			if cfg.ApplicationOrigin != tc.want {
 				t.Errorf("got ApplicationOrigin %q, want %q", cfg.ApplicationOrigin, tc.want)
+			}
+		})
+	}
+}
+
+func TestFromEnvTakesRabbitMQOverTLSAndWithoutAVirtualHost(t *testing.T) {
+	for _, value := range []string{"amqps://meet:meet-broker-password-for-tests@rabbitmq.example.com", "amqp://rabbitmq"} {
+		t.Run(value, func(t *testing.T) {
+			cfg, err := config.FromEnv(lookupIn(complete(t, map[string]string{"RABBITMQ_URL": value})))
+			if err != nil {
+				t.Fatalf("FromEnv: %v", err)
+			}
+			if cfg.RabbitMQURL != value {
+				t.Error("got another RabbitMQURL than the one in the environment")
 			}
 		})
 	}
@@ -159,6 +181,12 @@ func TestFromEnvRefusesAValueThatIsNotWhatItsVariableHolds(t *testing.T) {
 		"an origin that is a pattern":          {"APPLICATION_ORIGIN", "https://*.example.com"},
 		"an origin of an IPv4-mapped address":  {"APPLICATION_ORIGIN", "http://[::ffff:7f00:1]:8080"},
 		"an origin with a port out of range":   {"APPLICATION_ORIGIN", "https://app.example.com:65536"},
+		"a RabbitMQ URL without a scheme":      {"RABBITMQ_URL", "meet:meet-broker-password-for-tests@rabbitmq:5672"},
+		"a RabbitMQ URL of another scheme":     {"RABBITMQ_URL", "http://meet:meet-broker-password-for-tests@rabbitmq:5672"},
+		"a RabbitMQ URL without a host":        {"RABBITMQ_URL", "amqp://meet:meet-broker-password-for-tests@"},
+		"a RabbitMQ URL with a query":          {"RABBITMQ_URL", "amqp://meet:meet-broker-password-for-tests@rabbitmq?heartbeat=0"},
+		"a RabbitMQ URL with a fragment":       {"RABBITMQ_URL", "amqp://meet:meet-broker-password-for-tests@rabbitmq#signals"},
+		"a RabbitMQ URL that does not parse":   {"RABBITMQ_URL", "amqp://meet:meet-broker-password-for-tests@rabbitmq:port"},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -170,7 +198,7 @@ func TestFromEnvRefusesAValueThatIsNotWhatItsVariableHolds(t *testing.T) {
 				t.Errorf("got %q, want it to name %s", err, tc.variable)
 			}
 			if strings.Contains(err.Error(), "PRIVATE KEY") || strings.Contains(err.Error(), "meet-service-token-for-tests") ||
-				strings.Contains(err.Error(), "meet-api-secret-for-tests") {
+				strings.Contains(err.Error(), "meet-api-secret-for-tests") || strings.Contains(err.Error(), "meet-broker-password-for-tests") {
 				t.Errorf("got %q, which shows a secret", err)
 			}
 		})
@@ -228,6 +256,16 @@ func TestFromEnvRefusesAMissingVariableByName(t *testing.T) {
 				"LIVEKIT_API_KEY": "meet-api-key-for-tests", "LIVEKIT_API_SECRET": "meet-api-secret-for-tests",
 			},
 			want: "missing required environment variables: APPLICATION_ORIGIN",
+		},
+		"each of the signals'": {
+			env: map[string]string{
+				"LISTEN_ADDR": ":8080", "DATABASE_URL": "postgres://meet@db/meet", "ACCESS_TOKEN_PUBLIC_KEY": "a key",
+				"MONOLITH_URL": "http://nginx", "MONOLITH_SERVICE_TOKEN": "meet-service-token-for-tests",
+				"LIVEKIT_URL": "http://livekit:7880", "LIVEKIT_PUBLIC_URL": "wss://livekit.example.com",
+				"LIVEKIT_API_KEY": "meet-api-key-for-tests", "LIVEKIT_API_SECRET": "meet-api-secret-for-tests",
+				"APPLICATION_ORIGIN": "https://app.example.com",
+			},
+			want: "missing required environment variables: RABBITMQ_URL, ACCESS_SIGNALS_EXCHANGE",
 		},
 	}
 

@@ -24,6 +24,7 @@ Meet's own records are in [docs/adr](docs/adr/README.md):
 | How does Meet use LiveKit? | Through a port in Meet's words, with one adapter on LiveKit's SDK; one room per meeting, created on the first join | [0001](docs/adr/0001-livekit-carries-the-media-behind-a-port.md) |
 | When is a meeting over? | It is `open`, then `ended` for good: by its creator, by its time limit, or when LiveKit reports that its room has finished | [0002](docs/adr/0002-a-meeting-is-open-then-ended.md) |
 | How does the database change? | By SQL files built into the binary and applied by `meet migrate` before a new version serves; Meet does not migrate when it starts | [0003](docs/adr/0003-migrations-are-sql-files-applied-by-meet-migrate.md) |
+| How often does Meet ask the monolith? | Once per access token and workspace in 15 minutes: Meet keeps the answer in memory and forgets it on the monolith's signal; 5 minutes while the signals are lost | [0004](docs/adr/0004-meet-keeps-a-members-access-in-memory-and-forgets-it-on-a-signal.md) |
 
 The words are in the [glossary](GLOSSARY.md).
 
@@ -37,6 +38,8 @@ flowchart LR
     meet -->|what may this member do,<br>what does the plan allow| monolith
     meet --> db[(PostgreSQL<br>database meet)]
     meet -->|rooms, tokens| livekit[LiveKit]
+    monolith -->|signals to forget| rabbitmq[RabbitMQ<br>exchange access_signals]
+    rabbitmq -->|a queue of each instance| meet
     livekit -->|webhooks| meet
     browser -->|audio and video| livekit
 ```
@@ -54,12 +57,16 @@ flowchart LR
   `Authorization` and the member's access token in `Member-Access-Token`, so that the
   monolith takes the user from the token and refuses one logged out
   ([0045](https://github.com/NikitaSomik/php-workspace-service/blob/main/docs/adr/0045-the-meeting-access-endpoint-is-asked-with-the-members-access-token.md)).
-  It keeps the answer in memory for up to 5 minutes until signals are built; then it forgets
-  it when the monolith signals a change of the member's access and keeps it up to 15 minutes ([0004](docs/adr/0004-meet-keeps-a-members-access-in-memory-and-forgets-it-on-a-signal.md)).
-- Its tests' fakes of the monolith answer only with the monolith's samples of the
-  meeting-access endpoint, copied byte for byte into `docs/messages/`, a test replacing only
-  the values of fields a sample holds; `bin/compare-monolith-messages` compares the copy
-  with the monolith's `main` in CI on each pull request, on a push to `main` and daily
+  It keeps the answer in memory for up to 15 minutes and forgets it when the monolith
+  signals that the member's access changed or ended, or that the token was logged out; while
+  the signals are lost, for up to 5 minutes
+  ([0004](docs/adr/0004-meet-keeps-a-members-access-in-memory-and-forgets-it-on-a-signal.md),
+  [monolith 0044](https://github.com/NikitaSomik/php-workspace-service/blob/main/docs/adr/0044-a-change-of-access-is-announced-to-the-services-as-a-signal-to-forget.md)).
+- Its tests' fakes of the monolith answer, and send, only the monolith's samples of the
+  meeting-access endpoint and of the three signals, copied byte for byte with their schemas
+  into `docs/messages/`, a test replacing only the values of fields a sample holds;
+  `bin/compare-monolith-messages` compares the copy with the monolith's `main` in CI on
+  each pull request, on a push to `main` and daily
   ([0046](https://github.com/NikitaSomik/php-workspace-service/blob/main/docs/adr/0046-a-signal-for-the-services-leaves-as-json-under-a-type-name-of-ours.md),
   [0050](https://github.com/NikitaSomik/php-workspace-service/blob/main/docs/adr/0050-an-internal-endpoints-answers-have-samples-the-services-fakes-answer-with.md)).
 
@@ -77,14 +84,27 @@ it, when its minutes are up, or when everyone has left.
 | `POST /internal/v1/livekit/webhook` | Takes LiveKit's webhooks, by their signature and without a cookie: a signed `room_finished` ends the meeting of that room, anything else signed changes nothing, all `200`; one that is signed and cannot be read is `400`. Outside `/api`, so not reachable through nginx |
 | `GET /health` | `200` when the database answers, `503` when it does not |
 
-Meet keeps the monolith's answer about a member's access token in a workspace in memory: 5
+Meet keeps the monolith's answer about a member's access token in a workspace in memory: 15
 minutes when the member may do something, 30 seconds when the user is not a member or the
 workspace does not exist, and never past the token's expiry. A second device of the member
 has a token of its own and gets an answer of its own. Requests that miss the same token at
 the same moment wait for one call to the monolith. An answer the monolith did not give, or
 a token it refused, is not kept, and an answer kept before the monolith went down serves
-until it expires. So a member removed in the monolith, or a token logged out, keeps its
-access in Meet for up to 5 minutes. Expired answers are swept once a minute.
+until it expires. Expired answers are swept once a minute.
+
+Meet reads the monolith's signals from RabbitMQ, on a queue of each instance's own bound to
+the fanout exchange `access_signals`. A member removed from a workspace, one who left it or
+whose role changed (`workspace.membership_ended`, `workspace.member_permissions_changed`)
+loses every answer kept for them in that workspace, and a token logged out
+(`auth.logged_out`) every answer kept for it, so the next request asks the monolith again
+within seconds of the change. An answer asked before a signal and returned after it is
+handed to the requests that waited for it and not kept. A message Meet cannot read is
+logged and forgets nothing. While RabbitMQ is down, or the connection is lost, Meet goes on
+serving: every answer kept is cut to 5 minutes from the loss, new ones are kept 5 minutes,
+and Meet reconnects after a random delay below 5 seconds, a bound that doubles with each
+attempt up to a minute until a connection holds a minute, forgets every answer kept, and
+then reads again. A member
+removed while in a meeting stays in its room; their next start, read or join is refused.
 
 A meeting with a limit of minutes is ended by Meet when they are up, counted from its
 start, and its room is closed. Meet looks for such meetings every ten seconds and once
@@ -121,6 +141,8 @@ stops Meet at start with a message that names it:
 | `LIVEKIT_API_KEY` | The key Meet signs LiveKit tokens and its calls to LiveKit with, and LiveKit its webhooks |
 | `LIVEKIT_API_SECRET` | The secret of that key |
 | `APPLICATION_ORIGIN` | The origin of the application's pages, as a browser writes it in the `Origin` header, such as `https://app.example.com`: the address the browser opens the monolith's front at. A start, join or end from any other origin is refused |
+| `RABBITMQ_URL` | The RabbitMQ the monolith sends its signals to, with Meet's credentials, such as `amqp://meet:password@rabbitmq:5672/%2f`; `amqps` over TLS. No query or fragment. Meet starts without it reachable and keeps reconnecting |
+| `ACCESS_SIGNALS_EXCHANGE` | The fanout exchange of the monolith's signals, `access_signals` |
 
 `meet migrate` brings the database to the newest migration and needs only `DATABASE_URL`.
 
@@ -128,8 +150,8 @@ stops Meet at start with a message that names it:
 
 Docker runs Meet, its PostgreSQL and LiveKit in dev mode, with LiveKit's built-in dev key
 set in `compose.yaml`, which also sets `APPLICATION_ORIGIN` to `http://localhost`, where a
-browser opens the monolith's front behind its nginx. Meet's three variables about the
-monolith come from `.env.local`, which git ignores.
+browser opens the monolith's front behind its nginx, and `ACCESS_SIGNALS_EXCHANGE`. Meet's
+three variables about the monolith come from `.env.local`, which git ignores.
 
 Alone, for the tests and for Meet's own work:
 
@@ -157,10 +179,10 @@ make up-with-monolith
 `make up-with-monolith` adds `compose.monolith.yaml`, which joins `meet`, and only `meet`,
 to the monolith's network, `workspace-network`, where its nginx finds it, and sets
 `MONOLITH_URL` to port 8080 of that nginx, the only port where it answers the internal
-endpoints. Both stacks have a `db`, so Meet reaches its own as `meet-db`: on two networks a
-bare `db` could be either. Stop Meet before the monolith, whose network cannot be removed
-while `meet` is on it, and run `make up-with-monolith` again after the monolith's stack is
-recreated.
+endpoints, and `RABBITMQ_URL` to the monolith's RabbitMQ. Both stacks have a `db`, so Meet
+reaches its own as `meet-db`: on two networks a bare `db` could be either. Stop Meet before
+the monolith, whose network cannot be removed while `meet` is on it, and run
+`make up-with-monolith` again after the monolith's stack is recreated.
 
 LiveKit is told two things in `compose.yaml`, and needs both wherever it runs: to send its
 webhooks to Meet's `/internal/v1/livekit/webhook`, signed with the key Meet holds, and not
