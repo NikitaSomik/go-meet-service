@@ -39,7 +39,8 @@ only through the session's proxy. Run instead, from the repository root:
 It starts Docker with `mirror.gcr.io` as its registry mirror, builds Meet's image from its
 own Dockerfile with the proxy and its certificate added in front, writes `.env.local` from
 the monolith's and starts Meet on the monolith's network. It stops with a message when the
-monolith is not running.
+monolith is not running, and refuses to run outside a cloud session, where it would
+overwrite a local `.env.local` and Docker's settings.
 
 Ready means `curl -i http://127.0.0.1:8081/health` answers `200`.
 
