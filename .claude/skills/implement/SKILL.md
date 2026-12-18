@@ -110,10 +110,10 @@ plan goes back to Nikita.
   note there. `Date` and `Implemented in` are filled once the pull request has its number.
 - Commit the work locally, not pushed: `security-review` reads the commits against
   `origin/HEAD`, which a fresh clone may lack (`git remote set-head origin main`).
-- Run the `project-review` skill, which reads the plan of the branch, `/code-review`,
-  which hunts the generic bugs that `project-review` leaves to it, and the
-  `security-review` skill. Fix what they must; answer each "should fix" with a fix or a
-  reason; bring their questions to Nikita.
+- `cd` into this repository, and run the `project-review` skill with `repo: <its path>`,
+  which reads the plan of the branch, `/code-review`, which hunts the generic bugs that
+  `project-review` leaves to it, and the `security-review` skill. Fix what they must;
+  answer each "should fix" with a fix or a reason; bring their questions to Nikita.
 
 ## 6. Report (wait)
 
