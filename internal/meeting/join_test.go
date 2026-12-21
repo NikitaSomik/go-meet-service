@@ -32,6 +32,7 @@ func TestJoinOpensTheRoomOnTheFirstJoinAndLetsTheMemberIn(t *testing.T) {
 			t.Parallel()
 			kept := keptMeeting()
 			kept.Limits = limits
+			kept.Recording = meeting.RecordingChoice{Recorded: true, Language: meeting.LanguageGerman}
 			meetings := &fakeMeetings{kept: map[uuid.UUID]meeting.Meeting{kept.ID: kept}}
 			rooms := &fakeRooms{}
 
@@ -44,6 +45,7 @@ func TestJoinOpensTheRoomOnTheFirstJoinAndLetsTheMemberIn(t *testing.T) {
 				MeetingID: kept.ID,
 				URL:       "wss://livekit.example.com",
 				Token:     fmt.Sprintf("the LiveKit token of user %d for the room %s", viewer, kept.ID),
+				Recording: meeting.RecordingChoice{Recorded: true, Language: meeting.LanguageGerman},
 			}
 			if entry != want {
 				t.Errorf("got %+v, want %+v", entry, want)

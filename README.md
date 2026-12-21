@@ -25,6 +25,7 @@ Meet's own records are in [docs/adr](docs/adr/README.md):
 | When is a meeting over? | It is `open`, then `ended` for good: by its creator, by its time limit, or when LiveKit reports that its room has finished | [0002](docs/adr/0002-a-meeting-is-open-then-ended.md) |
 | How does the database change? | By SQL files built into the binary and applied by `meet migrate` before a new version serves; Meet does not migrate when it starts | [0003](docs/adr/0003-migrations-are-sql-files-applied-by-meet-migrate.md) |
 | How often does Meet ask the monolith? | Once per access token and workspace in 15 minutes: Meet keeps the answer in memory and forgets it on the monolith's signal; 5 minutes while the signals are lost | [0004](docs/adr/0004-meet-keeps-a-members-access-in-memory-and-forgets-it-on-a-signal.md) |
+| Is a meeting recorded? | When its creator chooses so: each participant's audio is recorded by LiveKit into the S3 storage, and Meet hands the recording to Transcript once the meeting has ended | [0005](docs/adr/0005-the-creator-may-record-a-meeting-and-meet-hands-the-recording-to-transcript.md) |
 
 The words are in the [glossary](GLOSSARY.md).
 
@@ -77,9 +78,9 @@ it, when its minutes are up, or when everyone has left.
 
 | Endpoint | What it does |
 |---|---|
-| `POST /api/v1/meetings` | Starts a meeting in the workspace of `{"workspace_id": "…"}` for a member who holds `host_meetings`, with the plan's limits fixed at that moment: `201` |
-| `GET /api/v1/meetings/{id}` | Gives the meeting to a member of its workspace: `200` |
-| `POST /api/v1/meetings/{id}/join` | Lets a member of the meeting's workspace into its room: `200` with LiveKit's address and a LiveKit token of that user for that room, good for ten minutes. The first join opens the room, bounded by the meeting's limit of participants |
+| `POST /api/v1/meetings` | Starts a meeting in the workspace of `{"workspace_id": "…"}` for a member who holds `host_meetings`, with the plan's limits fixed at that moment: `201`. With `"recorded": true` the creator chooses to record it, and may give its language, `"language": "en"`, `"de"` or `"uk"`; both are fixed for the meeting's life. Nothing is recorded yet |
+| `GET /api/v1/meetings/{id}` | Gives the meeting to a member of its workspace, with whether it is recorded and its language: `200` |
+| `POST /api/v1/meetings/{id}/join` | Lets a member of the meeting's workspace into its room: `200` with LiveKit's address and a LiveKit token of that user for that room, good for ten minutes, and whether the meeting is recorded and its language, so that the page tells the participant before they enter. The first join opens the room, bounded by the meeting's limit of participants |
 | `POST /api/v1/meetings/{id}/end` | Ends the meeting for its creator: `204`, its room closed in LiveKit, which disconnects whoever is in it, and the meeting `ended` for good |
 | `POST /internal/v1/livekit/webhook` | Takes LiveKit's webhooks, by their signature and without a cookie: a signed `room_finished` ends the meeting of that room, anything else signed changes nothing, all `200`; one that is signed and cannot be read is `400`. Outside `/api`, so not reachable through nginx |
 | `GET /health` | `200` when the database answers, `503` when it does not |
@@ -123,7 +124,7 @@ with a JSON:API error document:
 | `404` | The workspace or the meeting does not exist, or the user is not a member of it; the two are not told apart |
 | `405` | A path of the API asked with a method it does not take; `Allow` names the one it takes |
 | `409` | A member joins a meeting that has ended, or its creator ends it again |
-| `422` | `workspace_id` is missing, empty or not a UUID |
+| `422` | `workspace_id` is missing, empty or not a UUID; `recorded` is not a boolean; `language` is empty, not one of `en`, `de`, `uk`, or given without `"recorded": true`. Fields of a wrong type are answered alone, all of them; only when every type is right are the values checked, every wrong one with its pointer |
 | `503` | The monolith is down, slow (2 seconds) or answers something unexpected, such as a refusal of Meet's own service token, when Meet keeps no answer about the member: Meet never guesses a permission. Or LiveKit does not open the room of a first join, or close the room of an end, within 2 seconds: the meeting stays as it was and the request may be sent again. Or a join or an end has waited 3 seconds for another one that holds the meeting |
 
 Meet is configured by environment variables only. Each is required, and a missing one

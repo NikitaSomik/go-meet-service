@@ -15,7 +15,7 @@
             "post": {
                 "operationId": "startMeeting",
                 "summary": "Start a meeting in a workspace",
-                "description": "Takes `host_meetings` in the workspace. The meeting is `open` at once, and the limits of the workspace's plan are fixed with it. Fields the body carries beside `workspace_id` are ignored.",
+                "description": "Takes `host_meetings` in the workspace. The meeting is `open` at once, and the limits of the workspace's plan are fixed with it. The creator may choose to record it, with its language; both are fixed with it. Fields the body carries beside `workspace_id`, `recorded` and `language` are ignored.",
                 "requestBody": {
                     "required": true,
                     "content": {
@@ -24,7 +24,9 @@
                                 "$ref": "#/components/schemas/StartMeeting"
                             },
                             "example": {
-                                "workspace_id": "019a7c2e-5b1d-7c3a-9f4e-2a6b8c0d1e2f"
+                                "workspace_id": "019a7c2e-5b1d-7c3a-9f4e-2a6b8c0d1e2f",
+                                "recorded": true,
+                                "language": "uk"
                             }
                         }
                     }
@@ -59,7 +61,9 @@
                                                 "minutes": 120
                                             },
                                             "created_at": "2026-11-14T10:00:00+00:00",
-                                            "ended_at": null
+                                            "ended_at": null,
+                                            "recorded": true,
+                                            "language": "uk"
                                         },
                                         "relationships": {
                                             "workspace": {
@@ -213,7 +217,7 @@
                         }
                     },
                     "422": {
-                        "description": "`workspace_id` is missing, empty, not a string or not a UUID",
+                        "description": "`workspace_id` is missing, empty, not a string or not a UUID; `recorded` is not a boolean; `language` is not a string, empty, not one of `en`, `de`, `uk`, or given without `recorded: true`. Fields of a wrong type are refused alone, each with its pointer; only when every type is right are the values checked, and every wrong value is refused",
                         "content": {
                             "application/vnd.api+json": {
                                 "schema": {
@@ -229,6 +233,13 @@
                                             "detail": "This value is not a valid UUID.",
                                             "source": {
                                                 "pointer": "/workspace_id"
+                                            }
+                                        },
+                                        {
+                                            "status": "422",
+                                            "detail": "The value you selected is not a valid choice. Use \"en\", \"de\" or \"uk\".",
+                                            "source": {
+                                                "pointer": "/language"
                                             }
                                         }
                                     ]
@@ -298,7 +309,9 @@
                                                 "minutes": 120
                                             },
                                             "created_at": "2026-11-14T10:00:00+00:00",
-                                            "ended_at": null
+                                            "ended_at": null,
+                                            "recorded": false,
+                                            "language": null
                                         },
                                         "relationships": {
                                             "workspace": {
@@ -429,7 +442,9 @@
                                         "id": "019a7c2e-9d41-7b0c-8a53-0f6e4d2c1b7a",
                                         "attributes": {
                                             "url": "wss://livekit.example.com",
-                                            "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI3In0.signature"
+                                            "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI3In0.signature",
+                                            "recorded": false,
+                                            "language": null
                                         }
                                     }
                                 }
@@ -838,6 +853,27 @@
                         "type": "string",
                         "format": "uuid",
                         "description": "The workspace the meeting is for"
+                    },
+                    "recorded": {
+                        "type": "boolean",
+                        "default": false,
+                        "description": "Whether the meeting's audio is recorded; fixed for the meeting's life"
+                    },
+                    "language": {
+                        "oneOf": [
+                            {
+                                "type": "string",
+                                "enum": [
+                                    "en",
+                                    "de",
+                                    "uk"
+                                ]
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "description": "The language the meeting is spoken in, given only with `recorded: true`; without one, Transcript detects it"
                     }
                 }
             },
@@ -894,7 +930,9 @@
                             "status",
                             "limits",
                             "created_at",
-                            "ended_at"
+                            "ended_at",
+                            "recorded",
+                            "language"
                         ],
                         "properties": {
                             "status": {
@@ -931,6 +969,26 @@
                                     }
                                 ],
                                 "description": "When the meeting ended: its creator ended it, its minutes ran out, or LiveKit reported its room finished. `null` while the meeting is open"
+                            },
+                            "recorded": {
+                                "type": "boolean",
+                                "description": "Whether the meeting's audio is recorded, as its creator chose when starting it; fixed for its life. Meetings started before recordings existed are `false`"
+                            },
+                            "language": {
+                                "oneOf": [
+                                    {
+                                        "type": "string",
+                                        "enum": [
+                                            "en",
+                                            "de",
+                                            "uk"
+                                        ]
+                                    },
+                                    {
+                                        "type": "null"
+                                    }
+                                ],
+                                "description": "The language of a recorded meeting, as its creator gave it; `null` when none was given, and for a meeting not recorded"
                             }
                         }
                     },
@@ -1119,7 +1177,9 @@
                         "type": "object",
                         "required": [
                             "url",
-                            "token"
+                            "token",
+                            "recorded",
+                            "language"
                         ],
                         "properties": {
                             "url": {
@@ -1131,6 +1191,26 @@
                             "token": {
                                 "type": "string",
                                 "description": "The LiveKit token: the user's id as its identity, the grant to join this room only"
+                            },
+                            "recorded": {
+                                "type": "boolean",
+                                "description": "Whether the meeting is recorded, so that the page tells the participant before they enter"
+                            },
+                            "language": {
+                                "oneOf": [
+                                    {
+                                        "type": "string",
+                                        "enum": [
+                                            "en",
+                                            "de",
+                                            "uk"
+                                        ]
+                                    },
+                                    {
+                                        "type": "null"
+                                    }
+                                ],
+                                "description": "The language of a recorded meeting, as its creator gave it; `null` when none was given, and for a meeting not recorded"
                             }
                         }
                     }

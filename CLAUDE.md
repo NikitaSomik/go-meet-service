@@ -91,6 +91,9 @@ it). PostgreSQL and LiveKit run in Docker: `make up` first. `make help` lists th
   ([0001](docs/adr/0001-livekit-carries-the-media-behind-a-port.md)).
 - A meeting is `open`, then `ended`, and never opens again; its end is learnt from LiveKit's
   signed `room_finished` webhook ([0002](docs/adr/0002-a-meeting-is-open-then-ended.md)).
+- A meeting is recorded only when its creator chose so at its start: only audio, one
+  recording per participant's track, handed to Transcript until it answers `202`
+  ([0005](docs/adr/0005-the-creator-may-record-a-meeting-and-meet-hands-the-recording-to-transcript.md)).
 
 ## Code
 

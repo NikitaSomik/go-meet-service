@@ -36,6 +36,17 @@ What a browser needs to enter a room: LiveKit's address and the LiveKit token of
 What a join answers.
 _Avoid_: credentials, connection, ticket
 
+**Recording**:
+The audio of a meeting its creator chose to record: one file per participant's audio
+track, written by LiveKit into the S3 storage and handed to Transcript once the meeting has ended.
+_Avoid_: egress (outside the LiveKit adapter), capture, upload
+
+**Recording choice**:
+What the creator chose when starting a meeting: whether it is recorded and, if so, its
+language, English, German or Ukrainian, or none, for Transcript to detect. Fixed for the
+meeting's life.
+_Avoid_: recording (that is the audio), recording settings, consent
+
 **Limits**:
 What the workspace's plan allows a meeting: how many participants and how many minutes.
 Fixed when the meeting starts.

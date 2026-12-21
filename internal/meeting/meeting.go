@@ -87,7 +87,8 @@ type Meeting struct {
 	EndedAt time.Time
 	// HasRoom turns true on the first join, when the room is opened in LiveKit, and stays
 	// true after the room has gone.
-	HasRoom bool
+	HasRoom   bool
+	Recording RecordingChoice
 }
 
 // End is the one transition a meeting has, whoever ends it: open to ended, for good. A
