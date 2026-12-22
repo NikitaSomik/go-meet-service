@@ -34,9 +34,10 @@ func (m *Meetings) Add(ctx context.Context, started meeting.Meeting) error {
 	}
 
 	_, err := m.db.Exec(ctx,
-		`INSERT INTO meetings (`+meetingColumns+`) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+		`INSERT INTO meetings (`+meetingColumns+`) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 		[16]byte(started.ID), [16]byte(started.WorkspaceID), int64(started.CreatorID), string(started.Status),
 		participantsLimit, minutesLimit, started.CreatedAt, started.HasRoom, momentOrNull(started.EndedAt),
+		started.Recording.Recorded, languageOrNull(started.Recording.Language),
 	)
 	if err != nil {
 		return fmt.Errorf("store meeting %s: %w", started.ID, err)
@@ -44,7 +45,17 @@ func (m *Meetings) Add(ctx context.Context, started meeting.Meeting) error {
 	return nil
 }
 
-const meetingColumns = `id, workspace_id, creator_id, status, participants_limit, minutes_limit, created_at, has_room, ended_at`
+const meetingColumns = `id, workspace_id, creator_id, status, participants_limit, minutes_limit, created_at, has_room, ended_at,
+	recorded, language`
+
+// languageOrNull stores a meeting without a language as NULL.
+func languageOrNull(language meeting.Language) *string {
+	if language == meeting.NoLanguage {
+		return nil
+	}
+	code := string(language)
+	return &code
+}
 
 // momentOrNull stores the zero time, which is the end of a meeting still open, as NULL.
 func momentOrNull(moment time.Time) *time.Time {
@@ -179,10 +190,12 @@ func meetingIn(row pgx.Row) (meeting.Meeting, error) {
 		status                          string
 		participantsLimit, minutesLimit *int
 		endedAt                         *time.Time
+		language                        *string
 		found                           = meeting.Meeting{}
 	)
 	err := row.Scan(
 		&meetingID, &workspaceID, &creatorID, &status, &participantsLimit, &minutesLimit, &found.CreatedAt, &found.HasRoom, &endedAt,
+		&found.Recording.Recorded, &language,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return meeting.Meeting{}, meeting.ErrNotFound
@@ -199,6 +212,9 @@ func meetingIn(row pgx.Row) (meeting.Meeting, error) {
 	}
 	if endedAt != nil {
 		found.EndedAt = *endedAt
+	}
+	if language != nil {
+		found.Recording.Language = meeting.Language(*language)
 	}
 	return found, nil
 }

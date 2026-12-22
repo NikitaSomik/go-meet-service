@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/nikitasomik/go-meet-service/internal/accesstoken"
 	"github.com/nikitasomik/go-meet-service/internal/meeting"
@@ -50,23 +51,41 @@ var (
 	errBodyNotAJSONObject = errors.New("the request body is not a JSON object")
 )
 
-// invalidFieldError refuses one field of a request body.
-type invalidFieldError struct {
+// fieldRefused is a field of a request body, by its JSON Pointer, and why it is refused.
+type fieldRefused struct {
 	pointer string
 	detail  string
 }
 
-func (e *invalidFieldError) Error() string {
-	return e.pointer + ": " + e.detail
+// invalidFieldsError refuses the fields of a request body, each with its reason.
+type invalidFieldsError struct {
+	refused []fieldRefused
 }
 
-// refusalOf is the one place where an error becomes a status and what the client reads.
-// An error it does not know is a 500.
+func (e *invalidFieldsError) Error() string {
+	reasons := make([]string, 0, len(e.refused))
+	for _, field := range e.refused {
+		reasons = append(reasons, field.pointer+": "+field.detail)
+	}
+	return strings.Join(reasons, "; ")
+}
+
+// refusalsOf is the one place where an error becomes a status and what the client reads:
+// one error object, or one for each field refused. An error it does not know is a 500.
+func refusalsOf(err error) (status int, refusals []errorObject) {
+	var invalidFields *invalidFieldsError
+	if errors.As(err, &invalidFields) {
+		for _, field := range invalidFields.refused {
+			refusals = append(refusals, errorObject{Detail: field.detail, Source: &errorSource{Pointer: field.pointer}})
+		}
+		return http.StatusUnprocessableEntity, refusals
+	}
+	status, refusal := refusalOf(err)
+	return status, []errorObject{refusal}
+}
+
 func refusalOf(err error) (status int, refusal errorObject) {
-	var (
-		invalidField *invalidFieldError
-		bodyTooLarge *http.MaxBytesError
-	)
+	var bodyTooLarge *http.MaxBytesError
 	switch {
 	case errors.Is(err, errNoAccessToken), errors.Is(err, accesstoken.ErrInvalid), errors.Is(err, meeting.ErrAccessTokenRefused),
 		errors.Is(err, meeting.ErrWebhookNotSigned):
@@ -93,19 +112,16 @@ func refusalOf(err error) (status int, refusal errorObject) {
 		return http.StatusRequestEntityTooLarge, errorObject{Detail: "Content Too Large."}
 	case errors.Is(err, errBodyNotAJSONObject), errors.Is(err, meeting.ErrWebhookNotRead):
 		return http.StatusBadRequest, errorObject{Detail: "Bad Request."}
-	case errors.As(err, &invalidField):
-		return http.StatusUnprocessableEntity, errorObject{
-			Detail: invalidField.detail,
-			Source: &errorSource{Pointer: invalidField.pointer},
-		}
 	default:
 		return http.StatusInternalServerError, errorObject{Detail: "Server Error."}
 	}
 }
 
 func refuse(w http.ResponseWriter, r *http.Request, logger *slog.Logger, err error) {
-	status, refusal := refusalOf(err)
-	refusal.Status = strconv.Itoa(status)
+	status, refusals := refusalsOf(err)
+	for i := range refusals {
+		refusals[i].Status = strconv.Itoa(status)
+	}
 
 	switch {
 	case errors.Is(err, meeting.ErrAccessUnknown):
@@ -123,7 +139,7 @@ func refuse(w http.ResponseWriter, r *http.Request, logger *slog.Logger, err err
 	case status == http.StatusInternalServerError:
 		logger.ErrorContext(r.Context(), "refused: an error Meet has no answer for", "error", err)
 	}
-	writeDocument(w, r, logger, status, errorDocument{JSONAPI: jsonAPIObject{Version: "1.1"}, Errors: []errorObject{refusal}})
+	writeDocument(w, r, logger, status, errorDocument{JSONAPI: jsonAPIObject{Version: "1.1"}, Errors: refusals})
 }
 
 func logMonolithNotSaying(r *http.Request, logger *slog.Logger, err error) {

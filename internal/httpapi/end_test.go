@@ -91,7 +91,9 @@ func TestEndingAMeetingAnswers204ToItsCreatorClosesItsRoomAndLeavesItEnded(t *te
 						"status": "ended",
 						"limits": {"participants": 10, "minutes": 120},
 						"created_at": "2126-11-14T10:00:00+00:00",
-						"ended_at": "2126-11-14T10:47:30+00:00"
+						"ended_at": "2126-11-14T10:47:30+00:00",
+						"recorded": false,
+						"language": null
 					},
 					"relationships": {
 						"workspace": {"data": {"type": "workspaces", "id": "`+workspaceID+`"}},

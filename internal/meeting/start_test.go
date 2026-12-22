@@ -35,7 +35,7 @@ func TestStartOpensAMeetingWithTheLimitsOfThatMoment(t *testing.T) {
 			}}
 			meetings := &fakeMeetings{}
 
-			started, err := meeting.NewStarter(access, meetings, tenOClock).Start(t.Context(), tokenOf(host), workspaceID)
+			started, err := meeting.NewStarter(access, meetings, tenOClock).Start(t.Context(), tokenOf(host), workspaceID, notRecorded())
 			if err != nil {
 				t.Fatalf("Start: %v", err)
 			}
@@ -79,7 +79,7 @@ func TestStartRefusesWhoMayNotHostAndKeepsNothing(t *testing.T) {
 			}}
 			meetings := &fakeMeetings{}
 
-			_, err := meeting.NewStarter(access, meetings, tenOClock).Start(t.Context(), tokenOf(c.userID), workspaceID)
+			_, err := meeting.NewStarter(access, meetings, tenOClock).Start(t.Context(), tokenOf(c.userID), workspaceID, notRecorded())
 
 			if !errors.Is(err, c.want) {
 				t.Errorf("got %v, want %v", err, c.want)
@@ -98,9 +98,66 @@ func TestStartFailsWhenTheMeetingCannotBeKept(t *testing.T) {
 		{workspaceID, host}: {Permissions: []meeting.Permission{meeting.PermissionHostMeetings}},
 	}}
 
-	_, err := meeting.NewStarter(access, &fakeMeetings{failed: true}, tenOClock).Start(t.Context(), tokenOf(host), workspaceID)
+	_, err := meeting.NewStarter(access, &fakeMeetings{failed: true}, tenOClock).Start(t.Context(), tokenOf(host), workspaceID, notRecorded())
 
 	if !errors.Is(err, errStorageFailed) {
 		t.Errorf("got %v, want the storage's failure", err)
+	}
+}
+
+func notRecorded() meeting.RecordingChoice {
+	return meeting.RecordingChoice{Recorded: false, Language: meeting.NoLanguage}
+}
+
+func TestStartKeepsTheRecordingChoiceOfTheCreator(t *testing.T) {
+	t.Parallel()
+
+	for name, choice := range map[string]meeting.RecordingChoice{
+		"not recorded":                 notRecorded(),
+		"recorded, language not given": {Recorded: true, Language: meeting.NoLanguage},
+		"recorded in Ukrainian":        {Recorded: true, Language: meeting.LanguageUkrainian},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			workspaceID := uuid.NewV7()
+			access := &fakeAccess{ofMembers: map[member]meeting.MemberAccess{
+				{workspaceID, host}: {Permissions: []meeting.Permission{meeting.PermissionHostMeetings}},
+			}}
+			meetings := &fakeMeetings{}
+
+			started, err := meeting.NewStarter(access, meetings, tenOClock).Start(t.Context(), tokenOf(host), workspaceID, choice)
+			if err != nil {
+				t.Fatalf("Start: %v", err)
+			}
+
+			if started.Recording != choice {
+				t.Errorf("got %+v, want %+v", started.Recording, choice)
+			}
+			if kept := meetings.kept[started.ID].Recording; kept != choice {
+				t.Errorf("kept %+v, want %+v", kept, choice)
+			}
+		})
+	}
+}
+
+func TestStartRefusesALanguageWithoutARecordingBeforeAskingTheMonolith(t *testing.T) {
+	t.Parallel()
+	workspaceID := uuid.NewV7()
+	access := &fakeAccess{ofMembers: map[member]meeting.MemberAccess{
+		{workspaceID, host}: {Permissions: []meeting.Permission{meeting.PermissionHostMeetings}},
+	}}
+	meetings := &fakeMeetings{}
+
+	_, err := meeting.NewStarter(access, meetings, tenOClock).
+		Start(t.Context(), tokenOf(host), workspaceID, meeting.RecordingChoice{Recorded: false, Language: meeting.LanguageGerman})
+
+	if !errors.Is(err, meeting.ErrLanguageWithoutRecording) {
+		t.Errorf("got %v, want ErrLanguageWithoutRecording", err)
+	}
+	if access.asked != 0 {
+		t.Errorf("the monolith was asked %d times, want 0", access.asked)
+	}
+	if len(meetings.kept) != 0 {
+		t.Errorf("kept %d meetings, want none", len(meetings.kept))
 	}
 }

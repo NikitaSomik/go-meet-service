@@ -45,9 +45,14 @@ func NewStarter(access Access, meetings Meetings, now func() time.Time) *Starter
 }
 
 // Start opens a meeting in the workspace for a member who holds host_meetings, with the
-// plan's limits as they are now. Someone who is not a member gets ErrNotFound, a member
-// without the permission ErrMayNotHost.
-func (s *Starter) Start(ctx context.Context, token AccessToken, workspaceID uuid.UUID) (Meeting, error) {
+// plan's limits as they are now and the creator's recording choice. Someone who is not a
+// member gets ErrNotFound, a member without the permission ErrMayNotHost. A choice that
+// Check refuses is refused before the monolith is asked; an edge that reads the choice
+// from a request checks it itself first, so that it answers with every field refused.
+func (s *Starter) Start(ctx context.Context, token AccessToken, workspaceID uuid.UUID, choice RecordingChoice) (Meeting, error) {
+	if err := choice.Check(); err != nil {
+		return Meeting{}, err
+	}
 	access, err := s.access.OfMember(ctx, workspaceID, token)
 	if err != nil {
 		return Meeting{}, err
@@ -66,6 +71,7 @@ func (s *Starter) Start(ctx context.Context, token AccessToken, workspaceID uuid
 		Status:      StatusOpen,
 		Limits:      access.Limits,
 		CreatedAt:   s.now(),
+		Recording:   choice,
 	}
 	if err := s.meetings.Add(ctx, started); err != nil {
 		return Meeting{}, err

@@ -82,6 +82,56 @@ func TestFindGivesBackTheMeetingThatWasAdded(t *testing.T) {
 	}
 }
 
+func TestFindGivesBackTheRecordingChoiceTheMeetingWasAddedWith(t *testing.T) {
+	t.Parallel()
+
+	for name, choice := range map[string]meeting.RecordingChoice{
+		"not recorded":                 {Recorded: false, Language: meeting.NoLanguage},
+		"recorded, language not given": {Recorded: true, Language: meeting.NoLanguage},
+		"recorded in German":           {Recorded: true, Language: meeting.LanguageGerman},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			meetings := postgres.NewMeetings(migratedDatabase(t), holdsWaitAtMost)
+			added := openMeeting(nil)
+			added.Recording = choice
+
+			if err := meetings.Add(t.Context(), added); err != nil {
+				t.Fatalf("Add: %v", err)
+			}
+			found, err := meetings.Find(t.Context(), added.ID)
+			if err != nil {
+				t.Fatalf("Find: %v", err)
+			}
+
+			if found.Recording != choice {
+				t.Errorf("got %+v, want %+v", found.Recording, choice)
+			}
+		})
+	}
+}
+
+func TestAMeetingStartedBeforeRecordingsReadsAsNotRecorded(t *testing.T) {
+	t.Parallel()
+	db := migratedDatabase(t)
+	id := uuid.NewV7()
+	_, err := db.Exec(t.Context(),
+		`INSERT INTO meetings (id, workspace_id, creator_id, status, created_at) VALUES ($1, uuidv7(), 7, 'open', now())`,
+		[16]byte(id))
+	if err != nil {
+		t.Fatalf("insert a meeting as Meet did before recordings: %v", err)
+	}
+
+	found, err := postgres.NewMeetings(db, holdsWaitAtMost).Find(t.Context(), id)
+	if err != nil {
+		t.Fatalf("Find: %v", err)
+	}
+
+	if want := (meeting.RecordingChoice{Recorded: false, Language: meeting.NoLanguage}); found.Recording != want {
+		t.Errorf("got %+v, want %+v", found.Recording, want)
+	}
+}
+
 func TestFindSaysNotFoundForAnIDNoMeetingHas(t *testing.T) {
 	t.Parallel()
 	meetings := postgres.NewMeetings(migratedDatabase(t), holdsWaitAtMost)
@@ -111,6 +161,16 @@ func TestTheTableRefusesAMeetingThatCannotBe(t *testing.T) {
 		"a limit of no minutes": {
 			change:     func(m *meeting.Meeting) { m.Limits = &meeting.Limits{Participants: 3, Minutes: 0} },
 			constraint: "meetings_limits_are_positive",
+		},
+		"a language a recording may not be in": {
+			change:     func(m *meeting.Meeting) { m.Recording = meeting.RecordingChoice{Recorded: true, Language: "fr"} },
+			constraint: "meetings_language_is_known",
+		},
+		"a language of a meeting not recorded": {
+			change: func(m *meeting.Meeting) {
+				m.Recording = meeting.RecordingChoice{Recorded: false, Language: meeting.LanguageEnglish}
+			},
+			constraint: "meetings_language_is_of_a_recorded_meeting",
 		},
 	}
 	for name, c := range cases {
