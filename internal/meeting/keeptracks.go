@@ -76,6 +76,7 @@ func (k *TrackKeeper) FollowUnsettled(ctx context.Context) error {
 	for meetingID, tracks := range byMeeting {
 		following.Go(func() {
 			rooms <- struct{}{}
+			listAskedForAt := k.now()
 			listed, err := k.recorder.RecordingsOf(ctx, meetingID)
 			<-rooms
 			if err != nil {
@@ -89,7 +90,7 @@ func (k *TrackKeeper) FollowUnsettled(ctx context.Context) error {
 				following.Go(func() {
 					starts <- struct{}{}
 					defer func() { <-starts }()
-					k.follow(ctx, track, listed)
+					k.follow(ctx, track, listed, listAskedForAt)
 				})
 			}
 		})
@@ -100,12 +101,14 @@ func (k *TrackKeeper) FollowUnsettled(ctx context.Context) error {
 
 // follow takes one track a step further. LiveKit is asked to record only a track of which it
 // lists no recording, or only one that failed to start: a request it did not answer in time
-// may have started one.
-func (k *TrackKeeper) follow(ctx context.Context, track UnsettledTrack, listed []RoomRecording) {
+// may have started one, which a list asked for right after it does not show yet.
+func (k *TrackKeeper) follow(ctx context.Context, track UnsettledTrack, listed []RoomRecording, listAskedForAt time.Time) {
 	recording, isListed := recordingOf(track.ID, listed)
 	changed := track.RecordedTrack
 
 	switch {
+	case isListed && recording.Status == RoomRecordingFinished:
+		changed.Status, changed.File = TrackFinished, recording.File
 	case track.Status == TrackWaiting && isListed && recording.Status != RoomRecordingFailed:
 		k.logger.InfoContext(ctx, "LiveKit records a track it did not say it would",
 			"meeting_id", track.MeetingID.String(), "track_id", string(track.ID))
@@ -113,7 +116,7 @@ func (k *TrackKeeper) follow(ctx context.Context, track UnsettledTrack, listed [
 	case track.Status == TrackWaiting && !track.MeetingEndedAt.IsZero():
 		k.logFailed(ctx, track, "its meeting ended before LiveKit recorded it")
 		changed.Status = TrackFailed
-	case track.Status == TrackWaiting && k.wasNotStartedJustNow(track.ID):
+	case track.Status == TrackWaiting && k.wasNotStartedJustBefore(listAskedForAt, track.ID):
 		return
 	case track.Status == TrackWaiting:
 		if err := k.recorder.Record(ctx, track.RecordedTrack); err != nil {
@@ -128,8 +131,6 @@ func (k *TrackKeeper) follow(ctx context.Context, track UnsettledTrack, listed [
 	case !isListed:
 		k.logFailed(ctx, track, "LiveKit does not know its recording")
 		changed.Status = TrackFailed
-	case recording.Status == RoomRecordingFinished:
-		changed.Status, changed.File = TrackFinished, recording.File
 	case recording.Status == RoomRecordingFailed:
 		k.logFailed(ctx, track, recording.Failure)
 		changed.Status = TrackFailed
@@ -147,11 +148,11 @@ func (k *TrackKeeper) follow(ctx context.Context, track UnsettledTrack, listed [
 	}
 }
 
-func (k *TrackKeeper) wasNotStartedJustNow(id TrackID) bool {
+func (k *TrackKeeper) wasNotStartedJustBefore(listAskedForAt time.Time, id TrackID) bool {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	at, isRemembered := k.notStartedAt[id]
-	return isRemembered && k.now().Before(at.Add(notAskedAgainWithin))
+	return isRemembered && listAskedForAt.Before(at.Add(notAskedAgainWithin))
 }
 
 func (k *TrackKeeper) rememberNotStarted(id TrackID) {

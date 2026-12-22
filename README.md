@@ -25,7 +25,7 @@ Meet's own records are in [docs/adr](docs/adr/README.md):
 | When is a meeting over? | It is `open`, then `ended` for good: by its creator, by its time limit, or when LiveKit reports that its room has finished | [0002](docs/adr/0002-a-meeting-is-open-then-ended.md) |
 | How does the database change? | By SQL files built into the binary and applied by `meet migrate` before a new version serves; Meet does not migrate when it starts | [0003](docs/adr/0003-migrations-are-sql-files-applied-by-meet-migrate.md) |
 | How often does Meet ask the monolith? | Once per access token and workspace in 15 minutes: Meet keeps the answer in memory and forgets it on the monolith's signal; 5 minutes while the signals are lost | [0004](docs/adr/0004-meet-keeps-a-members-access-in-memory-and-forgets-it-on-a-signal.md) |
-| Is a meeting recorded? | When its creator chooses so: LiveKit then records each participant's audio, one file each, into the platform's S3 storage, and Meet keeps which file is whose and when it began. Planned: Meet hands the recording to Transcript once the meeting has ended | [0005](docs/adr/0005-the-creator-may-record-a-meeting-and-meet-hands-the-recording-to-transcript.md) |
+| Is a meeting recorded? | When its creator chooses so: LiveKit then records each participant's audio, one file per audio track, into the platform's S3 storage, and Meet keeps which file is whose and when it began. Planned: Meet hands the recording to Transcript once the meeting has ended | [0005](docs/adr/0005-the-creator-may-record-a-meeting-and-meet-hands-the-recording-to-transcript.md) |
 
 The words are in the [glossary](GLOSSARY.md).
 
@@ -43,7 +43,7 @@ flowchart LR
     rabbitmq -->|a queue of each instance| meet
     livekit -->|webhooks| meet
     livekit -->|tracks to record| egress[LiveKit Egress]
-    egress -->|a file of each participant's audio| s3[(S3 storage<br>of the platform)]
+    egress -->|a file of each participant's audio track| s3[(S3 storage<br>of the platform)]
     browser -->|audio and video| livekit
 ```
 

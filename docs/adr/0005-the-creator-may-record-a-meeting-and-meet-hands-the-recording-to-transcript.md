@@ -101,7 +101,8 @@ given a backup storage.
 ## Consequences
 
 - The words said before a track's file begins are lost: about a second after each joining
-  or publishing again, up to ten more while LiveKit refuses or `track_published` is late.
+  or publishing again, and more while `track_published` is late or LiveKit refuses: Meet
+  asks again every ten seconds. A track refused until its meeting ends is lost whole.
 - Egress refuses tracks its CPU has no room for, by the cost it is given: on 4 CPUs the
   default took 9 of 10 tracks published at once, and a cost of 0.15 took all 10. Revisit
   the cost, or run a second Egress, when tracks wait in a real meeting.
@@ -111,8 +112,10 @@ given a backup storage.
   only. Revisit with the first lost track: Egress's backup storage.
 - A recorded meeting costs Meet one more table, one more webhook and a hand-over that it
   owes until Transcript takes it.
-- The time limit shares its round with the tracks, so while LiveKit does not answer about
-  them a meeting may end some seconds later than ten after its limit.
+- The time limit shares its round with the tracks, so while LiveKit is slow to answer about
+  them, or has many of them to start or tell of, a meeting may end later than ten seconds
+  after its limit. Revisit when a round takes longer than ten seconds: the time limit gets
+  a round of its own.
 - Every audio track is recorded, the sound of a shared screen included: Transcript will
   give its words to whoever shares. Revisit when a transcript shows it: LiveKit names a
   track's source.

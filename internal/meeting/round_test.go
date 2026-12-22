@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"slices"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -70,9 +71,13 @@ func TestARoundAtTheStartAndAtEachTickRecordsTheWaitingTracks(t *testing.T) {
 func TestAWokenRoundRecordsAPublishedTrackWithoutWaitingForTheTick(t *testing.T) {
 	t.Parallel()
 	recorded := recordedMeeting()
-	meetings, tracks, recorder := keeping(recorded), &fakeTracks{}, &fakeRecorder{}
-	asked := make(chan struct{})
-	recorder.whileStarting = func() { close(asked) }
+	meetings, recorder := keeping(recorded), &fakeRecorder{}
+	tracks := &fakeTracks{kept: []meeting.RecordedTrack{trackOf(recorded.ID, "TR_AMbefore", meeting.TrackWaiting)}}
+	asked, goOn := make(chan struct{}, 2), make(chan struct{})
+	recorder.whileStarting = func() {
+		asked <- struct{}{}
+		<-goOn
+	}
 	ender := newEnder(&fakeAccess{}, meetings, &fakeRooms{})
 	keeper := newTrackKeeperAt(tenOClock, meetings, tracks, recorder)
 	rounds := meeting.NewRounds(ender, keeper, slog.New(slog.DiscardHandler))
@@ -80,13 +85,18 @@ func TestAWokenRoundRecordsAPublishedTrackWithoutWaitingForTheTick(t *testing.T)
 
 	stop := runRounds(t, rounds, neverTicks)
 	defer stop()
+	letGoOn := sync.OnceFunc(func() { close(goOn) })
+	defer letGoOn()
+	// The round of the start has read its tracks: the one published now is not among them.
+	comes(t, asked, "LiveKit asked to record the track from before the start")
 	err := meeting.NewWebhookTaker(fakeWebhooks{}, ender, keeper, rounds).
 		Take(t.Context(), fakeSignature, audioPublished(recorded.ID))
 	if err != nil {
 		t.Fatalf("Take: %v", err)
 	}
 
-	comes(t, asked, "LiveKit asked to record the track, without a tick")
+	letGoOn()
+	comes(t, asked, "LiveKit asked to record the published track, without a tick")
 }
 
 func TestTracksPublishedWhileARoundRunsAreEachRecordedOnceByTheRoundAfterIt(t *testing.T) {

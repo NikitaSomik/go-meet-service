@@ -5,11 +5,14 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 	"uuid"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
+
+const schemaIsDroppedWithin = 10 * time.Second
 
 // EmptyTables is a pool whose connections see empty copies of the tables, in a schema that
 // is gone after the test. A test that runs a round over recorded tracks needs them: a round
@@ -22,7 +25,9 @@ func EmptyTables(t *testing.T, migrated *pgxpool.Pool) *pgxpool.Pool {
 	schema := "test_" + strings.ReplaceAll(uuid.NewV7().String(), "-", "")
 	mustExec(t, migrated, `CREATE SCHEMA `+schema)
 	t.Cleanup(func() {
-		if _, err := migrated.Exec(context.WithoutCancel(t.Context()), `DROP SCHEMA `+schema+` CASCADE`); err != nil {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), schemaIsDroppedWithin)
+		defer cancel()
+		if _, err := migrated.Exec(ctx, `DROP SCHEMA `+schema+` CASCADE`); err != nil {
 			t.Errorf("drop the test's schema: %v", err)
 		}
 	})

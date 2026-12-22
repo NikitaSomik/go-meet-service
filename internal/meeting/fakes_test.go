@@ -278,7 +278,9 @@ type fakeRecorder struct {
 	late       []meeting.RecordedTrack
 	// whileStarting, when set, runs in the middle of starting a recording.
 	whileStarting func()
-	asked         []meeting.TrackID
+	// afterListing, when set, runs once it has listed what it records.
+	afterListing func()
+	asked        []meeting.TrackID
 }
 
 func (f *fakeRecorder) Record(_ context.Context, track meeting.RecordedTrack) error {
@@ -325,6 +327,9 @@ func (f *fakeRecorder) RecordingsOf(_ context.Context, meetingID uuid.UUID) ([]m
 	defer f.mu.Unlock()
 	if f.down {
 		return nil, meeting.ErrRecordingsNotListed
+	}
+	if f.afterListing != nil {
+		defer f.afterListing()
 	}
 	return slices.Clone(f.listed[meetingID]), nil
 }

@@ -557,6 +557,8 @@ type fakeLiveKit struct {
 	down   bool
 	// whileOpening, when set, runs in the middle of opening a room.
 	whileOpening func()
+	// whileStarting, when set, runs in the middle of starting a recording.
+	whileStarting func()
 	// recordings are what it records, by the room's meeting.
 	recordings map[uuid.UUID][]meeting.RoomRecording
 	// answersNoStart makes it start recordings without saying so in time.
@@ -566,6 +568,13 @@ type fakeLiveKit struct {
 }
 
 func (f *fakeLiveKit) Record(_ context.Context, track meeting.RecordedTrack) error {
+	f.mu.Lock()
+	whileStarting := f.whileStarting
+	f.mu.Unlock()
+	if whileStarting != nil {
+		whileStarting()
+	}
+
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.timesAskedToRecord++

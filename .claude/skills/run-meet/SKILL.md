@@ -42,7 +42,8 @@ the monolith's and starts Meet on the monolith's network. It stops with a messag
 monolith is not running, and refuses to run outside a cloud session, where it would
 overwrite a local `.env.local` and Docker's settings.
 
-Ready means `curl -i http://127.0.0.1:8081/health` answers `200`.
+Ready for meetings means `curl -i http://127.0.0.1:8081/health` answers `200`. It says nothing
+of Egress and the storage: that Meet records is seen by recording a track, as below.
 
 ## Drive it
 

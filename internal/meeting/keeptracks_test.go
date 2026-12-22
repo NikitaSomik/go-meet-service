@@ -101,8 +101,8 @@ func TestFollowUnsettledTakesEachTrackWhereLiveKitSaysItIs(t *testing.T) {
 		"waiting, recorded since a request that was not answered": {
 			status: meeting.TrackWaiting, endedAt: stillOpen, listed: []meeting.RoomRecording{running}, want: meeting.TrackRecording,
 		},
-		"waiting, its meeting over, recorded since a request that was not answered": {
-			status: meeting.TrackWaiting, endedAt: now.Add(-time.Second), listed: []meeting.RoomRecording{finished}, want: meeting.TrackRecording,
+		"waiting, its meeting over, recorded to its end since a request that was not answered": {
+			status: meeting.TrackWaiting, endedAt: now.Add(-time.Second), listed: []meeting.RoomRecording{finished}, want: meeting.TrackFinished, wantFile: file(),
 		},
 		"waiting, after a start that failed": {
 			status: meeting.TrackWaiting, endedAt: stillOpen, listed: []meeting.RoomRecording{failed}, want: meeting.TrackRecording, wantAsked: true,
@@ -247,6 +247,30 @@ func TestFollowUnsettledAsksForNoSecondRecordingAfterAnAnswerThatDidNotCome(t *t
 	if got := tracks.all(); got[0].Status != meeting.TrackRecording {
 		t.Errorf("kept %+v, want it recording", got)
 	}
+	if asked := recorder.tracksAskedFor(); len(asked) != 1 {
+		t.Errorf("LiveKit was asked to record %v, want the track once", asked)
+	}
+}
+
+func TestFollowUnsettledAsksForNoSecondRecordingByAListOlderThanItsWaitForATurn(t *testing.T) {
+	t.Parallel()
+	recorded := recordedMeeting()
+	tracks := &fakeTracks{kept: []meeting.RecordedTrack{trackOf(recorded.ID, "TR_AMk7Qz", meeting.TrackWaiting)}}
+	recorder := &fakeRecorder{startsLate: []meeting.TrackID{"TR_AMk7Qz"}}
+	now := &clock{now: tenOClock()}
+	keeper := newTrackKeeperAt(now.Now, keeping(recorded), tracks, recorder)
+	follow := func() {
+		if err := keeper.FollowUnsettled(t.Context()); err != nil {
+			t.Fatalf("FollowUnsettled: %v", err)
+		}
+	}
+
+	follow()
+	now.Set(tenOClock().Add(time.Second))
+	// The list is a second younger than the start; the track's turn comes at five.
+	recorder.afterListing = func() { now.Set(tenOClock().Add(5 * time.Second)) }
+	follow()
+
 	if asked := recorder.tracksAskedFor(); len(asked) != 1 {
 		t.Errorf("LiveKit was asked to record %v, want the track once", asked)
 	}

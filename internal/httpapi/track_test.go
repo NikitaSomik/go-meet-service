@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 	"uuid"
@@ -103,6 +104,15 @@ func TestAPublishedTrackWakesTheRoundThatHasItRecorded(t *testing.T) {
 	t.Parallel()
 	s := newStandWithTablesOfItsOwn(t)
 	id := s.meetingWithARoomAndRecording(t, "true")
+	before := meeting.AudioTrackPublished{MeetingID: uuid.MustParse(id), TrackID: "TR_AMbefore", UserID: owner}
+	if _, err := s.tracks.KeepPublished(t.Context(), before); err != nil {
+		t.Fatalf("KeepPublished: %v", err)
+	}
+	asked, goOn := make(chan struct{}, 2), make(chan struct{})
+	s.liveKit.whileStarting = func() {
+		asked <- struct{}{}
+		<-goOn
+	}
 	ctx, stop := context.WithCancel(t.Context())
 	stopped := make(chan struct{})
 	neverTicks := make(chan time.Time)
@@ -114,12 +124,21 @@ func TestAPublishedTrackWakesTheRoundThatHasItRecorded(t *testing.T) {
 		stop()
 		<-stopped
 	}()
+	letGoOn := sync.OnceFunc(func() { close(goOn) })
+	defer letGoOn()
+	// The round of the start has read its tracks: the one published now is not among them.
+	select {
+	case <-asked:
+	case <-time.After(5 * time.Second):
+		t.Fatal("5 seconds without LiveKit asked to record the track from before the start")
+	}
 	body := trackPublishedWebhook(id, "TR_AMk7Qz", audioKindLeftOut)
 
 	assertWebhookTaken(t, s.tellOfLiveKit(t, signedByLiveKit(t, body), body))
+	letGoOn()
 
-	want := "TR_AMk7Qz " + id + " 7 recording"
-	for deadline := time.Now().Add(5 * time.Second); !slices.Equal(s.tracksStored(t), []string{want}); {
+	want := []string{"TR_AMbefore " + id + " 7 recording", "TR_AMk7Qz " + id + " 7 recording"}
+	for deadline := time.Now().Add(5 * time.Second); !slices.Equal(s.tracksStored(t), want); {
 		if time.Now().After(deadline) {
 			t.Fatalf("5 seconds after the webhook the tracks are %q, want %q", s.tracksStored(t), want)
 		}
