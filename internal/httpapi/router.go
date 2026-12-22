@@ -21,13 +21,14 @@ func NewRouter(
 	reader *meeting.Reader,
 	joiner *meeting.Joiner,
 	ender *meeting.Ender,
+	webhooks *meeting.WebhookTaker,
 	applicationOrigin string,
 	logger *slog.Logger,
 ) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("GET /health", health(db, logger))
 
-	api := &meetings{tokens: tokens, starter: starter, reader: reader, joiner: joiner, ender: ender, logger: logger}
+	api := &meetings{tokens: tokens, starter: starter, reader: reader, joiner: joiner, ender: ender, webhooks: webhooks, logger: logger}
 	fromApplication := sentFrom(applicationOrigin, logger)
 	mux.Handle("POST "+meetingsPath, fromApplication(api.asUser(api.start)))
 	mux.Handle("GET "+meetingsPath+"/{id}", api.asUser(api.read))

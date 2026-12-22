@@ -21,6 +21,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"uuid"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -32,6 +33,7 @@ import (
 	"github.com/nikitasomik/go-meet-service/internal/monolith"
 	"github.com/nikitasomik/go-meet-service/internal/monolithtest"
 	"github.com/nikitasomik/go-meet-service/internal/postgres"
+	"github.com/nikitasomik/go-meet-service/internal/postgrestest"
 )
 
 const (
@@ -91,6 +93,9 @@ type stand struct {
 	// ender is the one the router uses, for a test to run a round of ending the meetings
 	// out of time.
 	ender *meeting.Ender
+	// tracks and rounds are the router's too; a test runs them only on tables of its own.
+	tracks *meeting.TrackKeeper
+	rounds *meeting.Rounds
 }
 
 func newStand(t *testing.T) *stand {
@@ -115,6 +120,17 @@ func newStandWaiting(t *testing.T, answersWithin, meetingIsWaitedForAtMost time.
 
 func newStandStartingAt(t *testing.T, now time.Time, answersWithin, meetingIsWaitedForAtMost time.Duration) *stand {
 	t.Helper()
+	return newStandOn(t, sharedDatabase(t), now, answersWithin, meetingIsWaitedForAtMost)
+}
+
+// newStandWithTablesOfItsOwn is for a test that stores tracks to record.
+func newStandWithTablesOfItsOwn(t *testing.T) *stand {
+	t.Helper()
+	return newStandOn(t, postgrestest.EmptyTables(t, sharedDatabase(t)), tenOClock(), monolithAnswersWithin, meetingIsWaitedForAtMost)
+}
+
+func sharedDatabase(t *testing.T) *pgxpool.Pool {
+	t.Helper()
 
 	databaseURL := os.Getenv("TEST_DATABASE_URL")
 	if databaseURL == "" {
@@ -128,6 +144,11 @@ func newStandStartingAt(t *testing.T, now time.Time, answersWithin, meetingIsWai
 		t.Fatalf("database pool: %v", err)
 	}
 	t.Cleanup(pool.Close)
+	return pool
+}
+
+func newStandOn(t *testing.T, pool *pgxpool.Pool, now time.Time, answersWithin, meetingIsWaitedForAtMost time.Duration) *stand {
+	t.Helper()
 
 	signingKey := newSigningKey(t)
 	clock := &clock{now: now}
@@ -142,7 +163,9 @@ func newStandStartingAt(t *testing.T, now time.Time, answersWithin, meetingIsWai
 	liveKit := &fakeLiveKit{}
 	reader := meeting.NewReader(access, meetings)
 	webhooks := livekit.NewWebhooks(livekit.Server{APIKey: liveKitsAPIKey, APISecret: liveKitsAPISecret})
-	ender := meeting.NewEnder(reader, meetings, liveKit, webhooks, clock.Now, slog.New(slog.DiscardHandler))
+	ender := meeting.NewEnder(reader, meetings, liveKit, clock.Now, slog.New(slog.DiscardHandler))
+	tracks := meeting.NewTrackKeeper(meetings, postgres.NewRecordedTracks(pool), liveKit, clock.Now, slog.New(slog.DiscardHandler))
+	rounds := meeting.NewRounds(ender, tracks, slog.New(slog.DiscardHandler))
 
 	server := httptest.NewServer(httpapi.NewRouter(
 		pool,
@@ -151,6 +174,7 @@ func newStandStartingAt(t *testing.T, now time.Time, answersWithin, meetingIsWai
 		reader,
 		meeting.NewJoiner(reader, meetings, liveKit, slog.New(slog.DiscardHandler)),
 		ender,
+		meeting.NewWebhookTaker(webhooks, ender, tracks, rounds),
 		applicationOrigin,
 		slog.New(slog.DiscardHandler),
 	))
@@ -158,7 +182,7 @@ func newStandStartingAt(t *testing.T, now time.Time, answersWithin, meetingIsWai
 
 	return &stand{
 		url: server.URL, client: server.Client(), monolith: fake, liveKit: liveKit, database: pool,
-		signingKey: signingKey, startedAt: now, clock: clock, ender: ender,
+		signingKey: signingKey, startedAt: now, clock: clock, ender: ender, tracks: tracks, rounds: rounds,
 	}
 }
 
@@ -523,8 +547,9 @@ func (f *fakeMonolith) timesAsked() int {
 
 const liveKitsAddress = "wss://livekit.example.com"
 
-// fakeLiveKit stands behind Meet's port for LiveKit's rooms: it opens and closes rooms and
-// remembers them, and while down it does neither.
+// fakeLiveKit stands behind Meet's ports for LiveKit: it opens and closes rooms, records
+// tracks, and remembers them, as LiveKit 1.14.0 with Egress 1.15.0 did when they were tried
+// for ADR 0005; while down it does none of it.
 type fakeLiveKit struct {
 	mu     sync.Mutex
 	opened []meeting.Meeting
@@ -532,6 +557,57 @@ type fakeLiveKit struct {
 	down   bool
 	// whileOpening, when set, runs in the middle of opening a room.
 	whileOpening func()
+	// recordings are what it records, by the room's meeting.
+	recordings map[uuid.UUID][]meeting.RoomRecording
+	// answersNoStart makes it start recordings without saying so in time.
+	answersNoStart bool
+	// timesAskedToRecord counts the tracks it was asked for, refused ones included.
+	timesAskedToRecord int
+}
+
+func (f *fakeLiveKit) Record(_ context.Context, track meeting.RecordedTrack) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.timesAskedToRecord++
+	if f.down {
+		return meeting.ErrTrackNotRecorded
+	}
+	if f.recordings == nil {
+		f.recordings = map[uuid.UUID][]meeting.RoomRecording{}
+	}
+	f.recordings[track.MeetingID] = append(f.recordings[track.MeetingID], meeting.RoomRecording{TrackID: track.ID, Status: meeting.RoomRecordingRunning})
+	if f.answersNoStart {
+		return meeting.ErrTrackNotRecorded
+	}
+	return nil
+}
+
+func (f *fakeLiveKit) RecordingsOf(_ context.Context, meetingID uuid.UUID) ([]meeting.RoomRecording, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.down {
+		return nil, meeting.ErrRecordingsNotListed
+	}
+	return slices.Clone(f.recordings[meetingID]), nil
+}
+
+// saysOfTheRoom replaces what it says it records in the meeting's room.
+func (f *fakeLiveKit) saysOfTheRoom(meetingID uuid.UUID, recordings ...meeting.RoomRecording) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.recordings[meetingID] = recordings
+}
+
+// finishesRecording ends every recording of the meeting's room with a file each.
+func (f *fakeLiveKit) finishesRecording(meetingID uuid.UUID, beganAt time.Time) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for at, recording := range f.recordings[meetingID] {
+		f.recordings[meetingID][at].Status = meeting.RoomRecordingFinished
+		f.recordings[meetingID][at].File = meeting.RecordedFile{
+			Key: "recordings/" + meetingID.String() + "/" + string(recording.TrackID) + ".ogg", BeganAt: beganAt,
+		}
+	}
 }
 
 func (f *fakeLiveKit) Open(_ context.Context, of meeting.Meeting) error {

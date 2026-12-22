@@ -73,13 +73,17 @@ func getHealth(t *testing.T, databaseURL string) int {
 	reader := meeting.NewReader(unreachableMonolith, meetings)
 	liveKit := &fakeLiveKit{}
 	webhooks := livekit.NewWebhooks(livekit.Server{APIKey: liveKitsAPIKey, APISecret: liveKitsAPISecret})
+	ender := meeting.NewEnder(reader, meetings, liveKit, now, slog.New(slog.DiscardHandler))
+	tracks := meeting.NewTrackKeeper(meetings, postgres.NewRecordedTracks(pool), liveKit, now, slog.New(slog.DiscardHandler))
+	rounds := meeting.NewRounds(ender, tracks, slog.New(slog.DiscardHandler))
 	server := httptest.NewServer(httpapi.NewRouter(
 		pool,
 		accesstoken.NewVerifier(&newSigningKey(t).PublicKey, now),
 		meeting.NewStarter(unreachableMonolith, meetings, now),
 		reader,
 		meeting.NewJoiner(reader, meetings, liveKit, slog.New(slog.DiscardHandler)),
-		meeting.NewEnder(reader, meetings, liveKit, webhooks, now, slog.New(slog.DiscardHandler)),
+		ender,
+		meeting.NewWebhookTaker(webhooks, ender, tracks, rounds),
 		applicationOrigin,
 		slog.New(slog.DiscardHandler),
 	))

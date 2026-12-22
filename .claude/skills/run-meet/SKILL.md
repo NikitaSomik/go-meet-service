@@ -60,13 +60,19 @@ For the change at hand, add the requests that reach it, in the same way: through
 `http://localhost`, with the cookie jar of a user logged in at the monolith, `Content-Type:
 application/json`, and `Origin: http://localhost` on a request that changes something.
 LiveKit runs in dev mode on `ws://localhost:7880`; joining answers its URL and a token, but
-no media flows without a client.
+no media flows without a client. To see a recording, start the meeting with
+`"recorded": true` and publish audio with that token through LiveKit's Go SDK
+(`lksdk.ConnectToRoomWithToken`, then `PublishTrack`); the track is a row of
+`recorded_tracks` in Meet's database and its file an object of the bucket `recordings` on
+`http://127.0.0.1:9000`.
 
 ## Stop
 
 ```sh
-make down
+docker compose -f compose.yaml -f compose.monolith.yaml down
 ```
+
+`make down` leaves Egress and its Redis running: it does not read `compose.monolith.yaml`.
 
 Stop Meet before the monolith: the monolith's network cannot be removed while `meet` is on
 it. Never `docker compose down -v`: it deletes the database.

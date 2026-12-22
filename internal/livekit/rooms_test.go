@@ -173,7 +173,7 @@ func TestOpenCreatesARoomNamedByTheMeetingAndBoundedByItsLimit(t *testing.T) {
 			if !proto.Equal(fake.created[0], want) {
 				t.Errorf("LiveKit was asked for %v, want %v", fake.created[0], want)
 			}
-			claims := claimsOfTokenSignedWith(t, fake.bearers[0], apiSecret)
+			claims := claimsOfMeetsToken(t, fake.bearers[0])
 			if claims["iss"] != apiKey || !reflect.DeepEqual(claims["video"], map[string]any{"roomCreate": true}) {
 				t.Errorf("LiveKit was asked with the claims %v, want Meet's key and the one grant to create rooms", claims)
 			}
@@ -274,7 +274,7 @@ func TestEntryForIssuesATokenOfTheUserForTheRoomOfTheMeetingOnly(t *testing.T) {
 	if entry.MeetingID != joined.ID || entry.URL != "wss://livekit.example.com" {
 		t.Errorf("got an entry to %s at %q, want to %s at wss://livekit.example.com", entry.MeetingID, entry.URL, joined.ID)
 	}
-	claims := claimsOfTokenSignedWith(t, entry.Token, apiSecret)
+	claims := claimsOfMeetsToken(t, entry.Token)
 	if claims["iss"] != apiKey {
 		t.Errorf("got issuer %v, want Meet's API key", claims["iss"])
 	}
@@ -309,14 +309,14 @@ func TestEntryForIssuesATokenAnotherSecretDoesNotVerify(t *testing.T) {
 	}
 }
 
-// claimsOfTokenSignedWith verifies the token's HS256 signature by hand and decodes its
+// claimsOfMeetsToken verifies the token's HS256 signature by hand and decodes its
 // claims, so that what the tests expect does not come from the SDK that issued it.
-func claimsOfTokenSignedWith(t *testing.T, token, secret string) map[string]any {
+func claimsOfMeetsToken(t *testing.T, token string) map[string]any {
 	t.Helper()
 
-	payload, isSigned := signedPartVerifiedWith(token, secret)
+	payload, isSigned := signedPartVerifiedWith(token, apiSecret)
 	if !isSigned {
-		t.Fatalf("the token %q is not one signed with HS256 and the secret", token)
+		t.Fatalf("the token %q is not one signed with HS256 and Meet's secret", token)
 	}
 	decoded, err := base64.RawURLEncoding.DecodeString(payload)
 	if err != nil {
@@ -363,7 +363,7 @@ func TestCloseDeletesTheRoomNamedByTheMeeting(t *testing.T) {
 	if want := (&lkproto.DeleteRoomRequest{Room: of.ID.String()}); !proto.Equal(fake.deleted[0], want) {
 		t.Errorf("LiveKit was asked to delete %v, want %v", fake.deleted[0], want)
 	}
-	claims := claimsOfTokenSignedWith(t, fake.bearers[0], apiSecret)
+	claims := claimsOfMeetsToken(t, fake.bearers[0])
 	if claims["iss"] != apiKey || !reflect.DeepEqual(claims["video"], map[string]any{"roomCreate": true}) {
 		t.Errorf("LiveKit was asked with the claims %v, want Meet's key and the one grant LiveKit deletes rooms for", claims)
 	}

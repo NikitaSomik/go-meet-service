@@ -1,7 +1,6 @@
 package meeting_test
 
 import (
-	"context"
 	"errors"
 	"log/slog"
 	"reflect"
@@ -36,7 +35,7 @@ func halfPastTen() time.Time {
 }
 
 func newEnderAt(now func() time.Time, access meeting.Access, meetings meeting.Meetings, rooms meeting.Rooms) *meeting.Ender {
-	return meeting.NewEnder(meeting.NewReader(access, meetings), meetings, rooms, fakeWebhooks{}, now, slog.New(slog.DiscardHandler))
+	return meeting.NewEnder(meeting.NewReader(access, meetings), meetings, rooms, now, slog.New(slog.DiscardHandler))
 }
 
 func newEnder(access meeting.Access, meetings meeting.Meetings, rooms meeting.Rooms) *meeting.Ender {
@@ -399,23 +398,16 @@ func TestEndThoseOutOfTimeFailsWhenTheMeetingsCannotBeLoaded(t *testing.T) {
 	}
 }
 
-// keepTimeUntilStopped runs KeepTime and returns what stops it and waits for it.
-func keepTimeUntilStopped(t *testing.T, ender *meeting.Ender, ticks <-chan time.Time) (stop func()) {
+// runRoundsOf runs the rounds of the ender, with no track to record, and returns what stops
+// them and waits for them.
+func runRoundsOf(t *testing.T, ender *meeting.Ender, ticks <-chan time.Time) (stop func()) {
 	t.Helper()
 
-	ctx, cancel := context.WithCancel(t.Context())
-	stopped := make(chan struct{})
-	go func() {
-		defer close(stopped)
-		ender.KeepTime(ctx, ticks)
-	}()
-	return func() {
-		cancel()
-		<-stopped
-	}
+	tracks := newTrackKeeperAt(tenOClock, keeping(), &fakeTracks{}, &fakeRecorder{})
+	return runRounds(t, meeting.NewRounds(ender, tracks, slog.New(slog.DiscardHandler)), ticks)
 }
 
-func TestKeepTimeEndsAtStartTheMeetingsThatRanOutWhileMeetWasDown(t *testing.T) {
+func TestRoundsEndAtStartTheMeetingsThatRanOutWhileMeetWasDown(t *testing.T) {
 	t.Parallel()
 	ranOut, stillGood := meetingOf120Minutes(), meetingOf120Minutes()
 	stillGood.CreatedAt = twelveOClock()
@@ -424,7 +416,7 @@ func TestKeepTimeEndsAtStartTheMeetingsThatRanOutWhileMeetWasDown(t *testing.T) 
 	afterTheRestart := func() time.Time { return twelveOClock().Add(17 * time.Minute) }
 	ticks := make(chan time.Time)
 
-	stop := keepTimeUntilStopped(t, newEnderAt(afterTheRestart, &fakeAccess{}, meetings, rooms), ticks)
+	stop := runRoundsOf(t, newEnderAt(afterTheRestart, &fakeAccess{}, meetings, rooms), ticks)
 	// The first tick is taken only once the start's round is over.
 	ticks <- afterTheRestart()
 	stop()
@@ -440,7 +432,7 @@ func TestKeepTimeEndsAtStartTheMeetingsThatRanOutWhileMeetWasDown(t *testing.T) 
 	}
 }
 
-func TestKeepTimeEndsAMeetingAtTheTickAfterItsLimit(t *testing.T) {
+func TestRoundsEndAMeetingAtTheTickAfterItsLimit(t *testing.T) {
 	t.Parallel()
 	bounded := meetingOf120Minutes()
 	meetings := keeping(bounded)
@@ -448,7 +440,7 @@ func TestKeepTimeEndsAMeetingAtTheTickAfterItsLimit(t *testing.T) {
 	now := &clock{now: twelveOClock().Add(-5 * time.Second)}
 	ticks := make(chan time.Time)
 
-	stop := keepTimeUntilStopped(t, newEnderAt(now.Now, &fakeAccess{}, meetings, rooms), ticks)
+	stop := runRoundsOf(t, newEnderAt(now.Now, &fakeAccess{}, meetings, rooms), ticks)
 	ticks <- now.Now()
 	now.Set(twelveOClock().Add(5 * time.Second))
 	ticks <- now.Now()
@@ -464,7 +456,7 @@ func TestKeepTimeEndsAMeetingAtTheTickAfterItsLimit(t *testing.T) {
 	}
 }
 
-func TestKeepTimeEndsNothingBeforeTheLimitAndStopsWhenToldTo(t *testing.T) {
+func TestRoundsEndNothingBeforeTheLimitAndStopsWhenToldTo(t *testing.T) {
 	t.Parallel()
 	bounded := meetingOf120Minutes()
 	meetings := keeping(bounded)
@@ -472,87 +464,12 @@ func TestKeepTimeEndsNothingBeforeTheLimitAndStopsWhenToldTo(t *testing.T) {
 	beforeTheLimit := func() time.Time { return twelveOClock().Add(-time.Second) }
 	ticks := make(chan time.Time)
 
-	stop := keepTimeUntilStopped(t, newEnderAt(beforeTheLimit, &fakeAccess{}, meetings, rooms), ticks)
+	stop := runRoundsOf(t, newEnderAt(beforeTheLimit, &fakeAccess{}, meetings, rooms), ticks)
 	ticks <- beforeTheLimit()
 	ticks <- beforeTheLimit()
 	stop()
 
 	if !reflect.DeepEqual(meetings.kept[bounded.ID], bounded) || len(rooms.closed) != 0 {
 		t.Errorf("the meeting is kept as %+v with %d rooms closed, want it open as it was", meetings.kept[bounded.ID], len(rooms.closed))
-	}
-}
-
-func roomFinished(room string) []byte {
-	return []byte("room_finished " + room)
-}
-
-func TestEndForWebhookEndsTheMeetingWhoseRoomFinishedWithoutAskingLiveKit(t *testing.T) {
-	t.Parallel()
-	kept := keptMeeting()
-	kept.HasRoom = true
-	meetings := keeping(kept)
-	// The room is gone already: LiveKit is not asked to close it.
-	rooms := &fakeRooms{down: true}
-
-	err := newEnder(&fakeAccess{}, meetings, rooms).EndForWebhook(t.Context(), fakeSignature, roomFinished(kept.ID.String()))
-	if err != nil {
-		t.Fatalf("EndForWebhook: %v", err)
-	}
-
-	if got, want := meetings.kept[kept.ID], endedAtHalfPastTen(kept); !reflect.DeepEqual(got, want) {
-		t.Errorf("the meeting is kept as %+v, want %+v", got, want)
-	}
-}
-
-func TestEndForWebhookChangesNothing(t *testing.T) {
-	t.Parallel()
-	open := keptMeeting()
-	open.HasRoom = true
-	ended := endedAtHalfPastTen(keptMeeting())
-
-	cases := map[string]struct {
-		signature string
-		body      []byte
-		want      error
-	}{
-		"the same webhook a second time":      {fakeSignature, roomFinished(ended.ID.String()), nil},
-		"for a room no meeting has":           {fakeSignature, roomFinished(uuid.NewV7().String()), nil},
-		"for a room named as no meeting is":   {fakeSignature, roomFinished("a-room-someone-else-made"), nil},
-		"about something else than a room":    {fakeSignature, []byte("participant_joined " + open.ID.String()), nil},
-		"that LiveKit's key did not sign":     {"signed by someone else", roomFinished(open.ID.String()), meeting.ErrWebhookNotSigned},
-		"that carries no signature whatever":  {"", roomFinished(open.ID.String()), meeting.ErrWebhookNotSigned},
-		"unsigned, for a room no meeting has": {"", roomFinished(uuid.NewV7().String()), meeting.ErrWebhookNotSigned},
-		"signed, which cannot be read":        {fakeSignature, []byte{}, meeting.ErrWebhookNotRead},
-	}
-	for name, c := range cases {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			meetings := keeping(open, ended)
-			rooms := &fakeRooms{}
-			anHourLater := func() time.Time { return halfPastTen().Add(time.Hour) }
-
-			err := newEnderAt(anHourLater, &fakeAccess{}, meetings, rooms).EndForWebhook(t.Context(), c.signature, c.body)
-
-			if !errors.Is(err, c.want) {
-				t.Errorf("got %v, want %v", err, c.want)
-			}
-			if !reflect.DeepEqual(meetings.kept, keeping(open, ended).kept) {
-				t.Errorf("the meetings are kept as %+v, want them as they were", meetings.kept)
-			}
-			if len(rooms.closed) != 0 {
-				t.Errorf("closed %d rooms, want none", len(rooms.closed))
-			}
-		})
-	}
-}
-
-func TestEndForWebhookFailsWhenTheMeetingCannotBeLoaded(t *testing.T) {
-	t.Parallel()
-
-	err := newEnder(&fakeAccess{}, &fakeMeetings{failed: true}, &fakeRooms{}).
-		EndForWebhook(t.Context(), fakeSignature, roomFinished(uuid.NewV7().String()))
-
-	if !errors.Is(err, errStorageFailed) {
-		t.Errorf("got %v, want the storage's failure", err)
 	}
 }

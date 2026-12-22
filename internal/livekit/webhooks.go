@@ -5,6 +5,7 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"fmt"
+	"strconv"
 	"strings"
 	"uuid"
 
@@ -15,7 +16,10 @@ import (
 	"github.com/nikitasomik/go-meet-service/internal/meeting"
 )
 
-const roomFinished = "room_finished"
+const (
+	roomFinished   = "room_finished"
+	trackPublished = "track_published"
+)
 
 // Webhooks reads LiveKit's webhooks, which it signs with the key Meet holds for it. It
 // does what the SDK's webhook.ReceiveWebhookEvent does, without the *http.Request that one
@@ -29,24 +33,47 @@ func NewWebhooks(server Server) *Webhooks {
 	return &Webhooks{apiKey: server.APIKey, apiSecret: server.APISecret}
 }
 
-// FinishedRoomIn takes the webhook's Authorization header as its signature: a token
-// signed with the API secret that carries the SHA-256 of the body. The body is read only
-// once the signature holds.
-func (w *Webhooks) FinishedRoomIn(signature string, body []byte) (meetingID uuid.UUID, isOfAMeeting bool, err error) {
+// Read takes the webhook's Authorization header as its signature: a token signed with the
+// API secret that carries the SHA-256 of the body. The body is read only once the signature
+// holds.
+func (w *Webhooks) Read(signature string, body []byte) (meeting.RoomReport, error) {
 	if err := w.verify(signature, body); err != nil {
-		return uuid.UUID{}, false, err
+		return nil, err
 	}
 
 	event := &lkproto.WebhookEvent{}
 	// A later LiveKit may send fields this SDK does not know.
 	if err := (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(body, event); err != nil {
-		return uuid.UUID{}, false, fmt.Errorf("%w: %s", meeting.ErrWebhookNotRead, err.Error())
+		return nil, fmt.Errorf("%w: %s", meeting.ErrWebhookNotRead, err.Error())
 	}
-	if event.GetEvent() != roomFinished {
-		return uuid.UUID{}, false, nil
+	meetingID, isOfAMeeting := meetingOfRoom(event.GetRoom().GetName())
+	if !isOfAMeeting {
+		return meeting.NothingToActOn{}, nil
 	}
-	meetingID, isOfAMeeting = meetingOfRoom(event.GetRoom().GetName())
-	return meetingID, isOfAMeeting, nil
+	switch event.GetEvent() {
+	case roomFinished:
+		return meeting.RoomFinished{MeetingID: meetingID}, nil
+	case trackPublished:
+		return publishedIn(meetingID, event), nil
+	default:
+		return meeting.NothingToActOn{}, nil
+	}
+}
+
+// publishedIn reads the track a participant published. Its kind is looked at only when the
+// track is there: audio is the kind LiveKit's messages leave out.
+func publishedIn(meetingID uuid.UUID, event *lkproto.WebhookEvent) meeting.RoomReport {
+	track := event.GetTrack()
+	if track.GetSid() == "" || track.GetType() != lkproto.TrackType_AUDIO {
+		return meeting.NothingToActOn{}
+	}
+	// The identity Meet gives a participant is the user's id; whoever has another one did
+	// not come in with Meet's token.
+	userID, err := strconv.ParseInt(event.GetParticipant().GetIdentity(), 10, 64)
+	if err != nil {
+		return meeting.NothingToActOn{}
+	}
+	return meeting.AudioTrackPublished{MeetingID: meetingID, TrackID: meeting.TrackID(track.GetSid()), UserID: meeting.UserID(userID)}
 }
 
 func (w *Webhooks) verify(signature string, body []byte) error {

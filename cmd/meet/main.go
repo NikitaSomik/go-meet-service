@@ -44,9 +44,13 @@ const (
 	// waiting join in. Past it, Meet answers 503 and gives the database connection back.
 	meetingIsWaitedForAtMost = 3 * time.Second
 
-	// How late a meeting may end after its minutes are up: the meetings out of time are
-	// looked for this often.
-	meetingsOutOfTimeAreEndedEvery = 10 * time.Second
+	// LiveKit starts a recording in a process of its own, which takes it seconds when it is
+	// busy. One that starts later than this is found in its list by the next round.
+	recordingStartsWithin = 5 * time.Second
+
+	// How late a meeting may end after its minutes are up, how long a track LiveKit refused
+	// to record waits for the next try, and how late Meet learns that one has its file.
+	roundsRunEvery = 10 * time.Second
 
 	expiredAccessIsSweptEvery = time.Minute
 
@@ -140,20 +144,28 @@ func serve(ctx context.Context, lookupEnv func(string) (string, bool), logger *s
 		APISecret: cfg.LiveKitAPISecret,
 	}
 	rooms := livekit.NewRooms(liveKit, liveKitAnswersWithin)
-	ender := meeting.NewEnder(reader, meetings, rooms, livekit.NewWebhooks(liveKit), time.Now, logger)
+	ender := meeting.NewEnder(reader, meetings, rooms, time.Now, logger)
+	tracks := meeting.NewTrackKeeper(
+		meetings,
+		postgres.NewRecordedTracks(db),
+		livekit.NewRecorder(liveKit, recordingStartsWithin, liveKitAnswersWithin),
+		time.Now,
+		logger,
+	)
+	rounds := meeting.NewRounds(ender, tracks, logger)
 
 	// The rounds stop with Meet, and Meet waits for the one it is in.
-	keepingTime, stopKeepingTime := context.WithCancel(ctx)
-	ticker := time.NewTicker(meetingsOutOfTimeAreEndedEvery)
-	timeKept := make(chan struct{})
+	running, stopRounds := context.WithCancel(ctx)
+	ticker := time.NewTicker(roundsRunEvery)
+	roundsDone := make(chan struct{})
 	go func() {
-		defer close(timeKept)
-		ender.KeepTime(keepingTime, ticker.C)
+		defer close(roundsDone)
+		rounds.Run(running, ticker.C)
 	}()
 	defer func() {
 		ticker.Stop()
-		stopKeepingTime()
-		<-timeKept
+		stopRounds()
+		<-roundsDone
 	}()
 
 	server := &http.Server{
@@ -165,6 +177,7 @@ func serve(ctx context.Context, lookupEnv func(string) (string, bool), logger *s
 			reader,
 			meeting.NewJoiner(reader, meetings, rooms, logger),
 			ender,
+			meeting.NewWebhookTaker(livekit.NewWebhooks(liveKit), ender, tracks, rounds),
 			cfg.ApplicationOrigin,
 			logger,
 		),

@@ -38,4 +38,4 @@ docker tag go-meet-service-meet go-meet-service-migrate
   echo "ACCESS_TOKEN_PUBLIC_KEY=\"$(cat "$MONOLITH/config/jwt/public.pem")\""
   echo "MONOLITH_SERVICE_TOKEN=$(grep '^MEET_SERVICE_TOKEN=' "$MONOLITH/.env.local" | cut -d= -f2-)"
 } > .env.local
-docker compose -f compose.yaml -f compose.monolith.yaml up -d --wait --no-build --force-recreate meet
+docker compose -f compose.yaml -f compose.monolith.yaml up -d --wait --no-build --force-recreate meet livekit egress
