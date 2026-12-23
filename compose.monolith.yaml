@@ -7,6 +7,51 @@ services:
       - default
       - workspace-network
 
+  livekit:
+    environment:
+      REDIS_HOST: livekit-redis:6379
+    depends_on:
+      livekit-redis:
+        condition: service_healthy
+
+  livekit-redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  egress:
+    image: livekit/egress:v1.15.0
+    restart: unless-stopped
+    environment:
+      EGRESS_CONFIG_BODY: |
+        api_key: devkey
+        api_secret: secret
+        ws_url: ws://livekit:7880
+        insecure: true
+        redis:
+          address: livekit-redis:6379
+        storage:
+          s3:
+            access_key: workspace
+            secret: workspace-secret
+            region: us-east-1
+            endpoint: http://s3:9000
+            bucket: recordings
+            force_path_style: true
+        disallow_local_storage: true
+        cpu_cost:
+          track_cpu_cost: 0.15
+    depends_on:
+      livekit-redis:
+        condition: service_healthy
+    networks:
+      - default
+      - workspace-network
+
 networks:
   workspace-network:
     external: true

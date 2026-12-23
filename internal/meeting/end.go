@@ -8,29 +8,18 @@ import (
 	"uuid"
 )
 
-// RoomWebhooks reads what LiveKit tells Meet about its rooms.
-type RoomWebhooks interface {
-	// FinishedRoomIn verifies that LiveKit signed the webhook and tells which meeting's
-	// room it says has finished. isOfAMeeting is false for a webhook about anything else,
-	// and for a room no meeting can have. It fails with ErrWebhookNotSigned for a webhook
-	// that LiveKit's key did not sign, and with ErrWebhookNotRead for one it signed that
-	// cannot be read.
-	FinishedRoomIn(signature string, body []byte) (meetingID uuid.UUID, isOfAMeeting bool, err error)
-}
-
 // Ender ends meetings for each of the three who can: the creator, the time limit and
 // LiveKit, when a room finishes.
 type Ender struct {
 	reader   *Reader
 	meetings Meetings
 	rooms    Rooms
-	webhooks RoomWebhooks
 	now      func() time.Time
 	logger   *slog.Logger
 }
 
-func NewEnder(reader *Reader, meetings Meetings, rooms Rooms, webhooks RoomWebhooks, now func() time.Time, logger *slog.Logger) *Ender {
-	return &Ender{reader: reader, meetings: meetings, rooms: rooms, webhooks: webhooks, now: now, logger: logger}
+func NewEnder(reader *Reader, meetings Meetings, rooms Rooms, now func() time.Time, logger *slog.Logger) *Ender {
+	return &Ender{reader: reader, meetings: meetings, rooms: rooms, now: now, logger: logger}
 }
 
 // EndBy ends the meeting for its creator and closes its room. Whoever may not read the
@@ -75,34 +64,12 @@ func (e *Ender) EndThoseOutOfTime(ctx context.Context) error {
 	return errors.Join(notEnded...)
 }
 
-// KeepTime ends the meetings out of time at once, which covers those that ran out while
-// Meet was down, and then at every tick, until ctx is done.
-func (e *Ender) KeepTime(ctx context.Context, ticks <-chan time.Time) {
-	for {
-		if err := e.EndThoseOutOfTime(ctx); err != nil && ctx.Err() == nil {
-			e.logNotEnded(ctx, err)
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticks:
-		}
-	}
-}
-
-// EndForWebhook ends the meeting whose room a webhook of LiveKit says has finished. A
-// webhook about anything else, for a room no meeting has, or for a meeting that has ended
-// changes nothing and is no error; one LiveKit did not sign is ErrWebhookNotSigned, and
-// one it signed that cannot be read ErrWebhookNotRead.
-func (e *Ender) EndForWebhook(ctx context.Context, signature string, body []byte) error {
-	id, isOfAMeeting, err := e.webhooks.FinishedRoomIn(signature, body)
-	if err != nil {
-		return err
-	}
-	if !isOfAMeeting {
-		return nil
-	}
-	_, err = e.meetings.HoldToEnd(ctx, id, e.endAfterItsRoomFinished)
+// EndAfterItsRoomFinished ends the meeting whose room LiveKit says has finished. An id no
+// meeting has and a meeting that has ended change nothing and are no error.
+func (e *Ender) EndAfterItsRoomFinished(ctx context.Context, id uuid.UUID) error {
+	_, err := e.meetings.HoldToEnd(ctx, id, func(_ context.Context, held Meeting) (Meeting, error) {
+		return held.End(e.now())
+	})
 	if errors.Is(err, ErrNotFound) || errors.Is(err, ErrEnded) {
 		return nil
 	}
@@ -125,10 +92,6 @@ func (e *Ender) closeRoomAndEnd(ctx context.Context, held Meeting) (Meeting, err
 		}
 	}
 	return ended, nil
-}
-
-func (e *Ender) endAfterItsRoomFinished(_ context.Context, held Meeting) (Meeting, error) {
-	return held.End(e.now())
 }
 
 // logNotEnded writes one line for each meeting a round did not end. LiveKit not closing a

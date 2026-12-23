@@ -30,12 +30,13 @@ const (
 )
 
 type meetings struct {
-	tokens  *accesstoken.Verifier
-	starter *meeting.Starter
-	reader  *meeting.Reader
-	joiner  *meeting.Joiner
-	ender   *meeting.Ender
-	logger  *slog.Logger
+	tokens   *accesstoken.Verifier
+	starter  *meeting.Starter
+	reader   *meeting.Reader
+	joiner   *meeting.Joiner
+	ender    *meeting.Ender
+	webhooks *meeting.WebhookTaker
+	logger   *slog.Logger
 }
 
 // asUser runs the handler with the access_token cookie, verified; without a valid one the
@@ -116,15 +117,16 @@ func (m *meetings) end(w http.ResponseWriter, r *http.Request, token meeting.Acc
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// liveKitWebhook answers 200 to what LiveKit signed and Meet can read, also when it ends
-// no meeting: anything else makes LiveKit send it again.
+// liveKitWebhook answers 200 to what LiveKit signed and Meet can read, also when Meet
+// does nothing about it: anything else makes LiveKit send it again and hold back the
+// webhooks behind it.
 func (m *meetings) liveKitWebhook(w http.ResponseWriter, r *http.Request) {
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, webhookAtMost))
 	if err != nil {
 		refuse(w, r, m.logger, err)
 		return
 	}
-	if err := m.ender.EndForWebhook(r.Context(), r.Header.Get("Authorization"), body); err != nil {
+	if err := m.webhooks.Take(r.Context(), r.Header.Get("Authorization"), body); err != nil {
 		refuse(w, r, m.logger, err)
 		return
 	}

@@ -25,7 +25,7 @@ Meet's own records are in [docs/adr](docs/adr/README.md):
 | When is a meeting over? | It is `open`, then `ended` for good: by its creator, by its time limit, or when LiveKit reports that its room has finished | [0002](docs/adr/0002-a-meeting-is-open-then-ended.md) |
 | How does the database change? | By SQL files built into the binary and applied by `meet migrate` before a new version serves; Meet does not migrate when it starts | [0003](docs/adr/0003-migrations-are-sql-files-applied-by-meet-migrate.md) |
 | How often does Meet ask the monolith? | Once per access token and workspace in 15 minutes: Meet keeps the answer in memory and forgets it on the monolith's signal; 5 minutes while the signals are lost | [0004](docs/adr/0004-meet-keeps-a-members-access-in-memory-and-forgets-it-on-a-signal.md) |
-| Is a meeting recorded? | When its creator chooses so: each participant's audio is recorded by LiveKit into the S3 storage, and Meet hands the recording to Transcript once the meeting has ended | [0005](docs/adr/0005-the-creator-may-record-a-meeting-and-meet-hands-the-recording-to-transcript.md) |
+| Is a meeting recorded? | When its creator chooses so: LiveKit then records each participant's audio, one file per audio track, into the platform's S3 storage, and Meet keeps which file is whose and when it began. Planned: Meet hands the recording to Transcript once the meeting has ended | [0005](docs/adr/0005-the-creator-may-record-a-meeting-and-meet-hands-the-recording-to-transcript.md) |
 
 The words are in the [glossary](GLOSSARY.md).
 
@@ -42,6 +42,8 @@ flowchart LR
     monolith -->|signals to forget| rabbitmq[RabbitMQ<br>exchange access_signals]
     rabbitmq -->|a queue of each instance| meet
     livekit -->|webhooks| meet
+    livekit -->|tracks to record| egress[LiveKit Egress]
+    egress -->|a file of each participant's audio track| s3[(S3 storage<br>of the platform)]
     browser -->|audio and video| livekit
 ```
 
@@ -78,11 +80,11 @@ it, when its minutes are up, or when everyone has left.
 
 | Endpoint | What it does |
 |---|---|
-| `POST /api/v1/meetings` | Starts a meeting in the workspace of `{"workspace_id": "…"}` for a member who holds `host_meetings`, with the plan's limits fixed at that moment: `201`. With `"recorded": true` the creator chooses to record it, and may give its language, `"language": "en"`, `"de"` or `"uk"`; both are fixed for the meeting's life. Nothing is recorded yet |
+| `POST /api/v1/meetings` | Starts a meeting in the workspace of `{"workspace_id": "…"}` for a member who holds `host_meetings`, with the plan's limits fixed at that moment: `201`. With `"recorded": true` the creator chooses to record it, and may give its language, `"language": "en"`, `"de"` or `"uk"`; both are fixed for the meeting's life |
 | `GET /api/v1/meetings/{id}` | Gives the meeting to a member of its workspace, with whether it is recorded and its language: `200` |
 | `POST /api/v1/meetings/{id}/join` | Lets a member of the meeting's workspace into its room: `200` with LiveKit's address and a LiveKit token of that user for that room, good for ten minutes, and whether the meeting is recorded and its language, so that the page tells the participant before they enter. The first join opens the room, bounded by the meeting's limit of participants |
 | `POST /api/v1/meetings/{id}/end` | Ends the meeting for its creator: `204`, its room closed in LiveKit, which disconnects whoever is in it, and the meeting `ended` for good |
-| `POST /internal/v1/livekit/webhook` | Takes LiveKit's webhooks, by their signature and without a cookie: a signed `room_finished` ends the meeting of that room, anything else signed changes nothing, all `200`; one that is signed and cannot be read is `400`. Outside `/api`, so not reachable through nginx |
+| `POST /internal/v1/livekit/webhook` | Takes LiveKit's webhooks, by their signature and without a cookie: a signed `room_finished` ends the meeting of that room, a signed `track_published` of an audio track in a recorded meeting stores the track to be recorded, anything else signed changes nothing, all `200`; one that is signed and cannot be read is `400`. Outside `/api`, so not reachable through nginx |
 | `GET /health` | `200` when the database answers, `503` when it does not |
 
 Meet keeps the monolith's answer about a member's access token in a workspace in memory: 15
@@ -110,8 +112,20 @@ removed while in a meeting stays in its room; their next start, read or join is 
 A meeting with a limit of minutes is ended by Meet when they are up, counted from its
 start, and its room is closed. Meet looks for such meetings every ten seconds and once
 when it starts, so a meeting ends at most ten seconds late, and one that ran out while Meet
-was down ends at the start. A meeting without limits ends only by its creator or when
-LiveKit closes its room, which it does once everyone has left.
+was down ends at the start; while LiveKit does not answer it may be some seconds more. A
+meeting without limits ends only by its creator or when LiveKit closes its room, which it
+does once everyone has left.
+
+The same round, every ten seconds and at once when a participant's audio track appears in a
+recorded meeting, sees each such track to its file. A track is `waiting` until LiveKit
+records it; when LiveKit refuses or does not answer within 5 seconds, the next round tries
+again, unless LiveKit's list shows that the recording started all the same. Then it
+is `recording` until LiveKit's list says how it ended: `finished`, with the file's key and
+the moment its audio begins, about a second after the track appeared, or `failed`. A track
+is `failed` too when its meeting ends before LiveKit recorded it, and when LiveKit still
+records it ten minutes after its meeting ended; Meet logs each one with the reason. The file
+is `recordings/<meeting>/<track>.ogg` in the bucket `recordings`. Nothing reads the files
+yet.
 
 The meeting endpoints are described in [docs/openapi.json](docs/openapi.json), written by
 hand: the standard library's router generates none. They refuse the way the monolith does,
@@ -177,20 +191,28 @@ beside this repository, then
 make up-with-monolith
 ```
 
-`make up-with-monolith` adds `compose.monolith.yaml`, which joins `meet`, and only `meet`,
-to the monolith's network, `workspace-network`, where its nginx finds it, and sets
+`make up-with-monolith` adds `compose.monolith.yaml`, which joins `meet` to the monolith's
+network, `workspace-network`, where its nginx finds it, and sets
 `MONOLITH_URL` to port 8080 of that nginx, the only port where it answers the internal
 endpoints, and `RABBITMQ_URL` to the monolith's RabbitMQ. Both stacks have a `db`, so Meet
 reaches its own as `meet-db`: on two networks a bare `db` could be either. Stop Meet before
 the monolith, whose network cannot be removed while `meet` is on it, and run
 `make up-with-monolith` again after the monolith's stack is recreated.
 
+It also starts LiveKit Egress, which records, and the Redis through which LiveKit gives it
+work. Egress runs only there, because the S3 storage it writes to is in the monolith's stack
+([monolith 0054](https://github.com/NikitaSomik/php-workspace-service/blob/main/docs/adr/0054-one-s3-storage-serves-the-platform-from-the-monoliths-compose.md)),
+and joins both networks; the Redis is `livekit-redis`, since the monolith has a `redis`. The
+storage's address and key are in Egress's configuration alone: Meet has neither.
+
 LiveKit is told two things in `compose.yaml`, and needs both wherever it runs: to send its
 webhooks to Meet's `/internal/v1/livekit/webhook`, signed with the key Meet holds, and not
 to create rooms by itself (`room.auto_create: false`), so that a LiveKit token still good
 does not bring back the room of a meeting that has ended. Locally it also gives browsers
 `127.0.0.1` as the address of its media (`--node-ip`), where its ports are published: a
-browser on macOS cannot reach a container's address.
+browser on macOS cannot reach a container's address. Egress, in a container of its own,
+cannot reach that one, so LiveKit also gives the address it has on Docker's network
+(`rtc.advertise_internal_ip`); without it every recording is aborted.
 
 `make up` applies the migrations before Meet starts.
 

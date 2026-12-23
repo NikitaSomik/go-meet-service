@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"uuid"
 
@@ -174,26 +175,174 @@ func (f *fakeRooms) EntryFor(joined meeting.Meeting, userID meeting.UserID) (mee
 	}, nil
 }
 
-// fakeWebhooks reads a webhook written as "<signature>" and "room_finished <room>": signed
-// when the signature is its own, about a finished room when the body says so, and not to
-// be read when the body is empty.
+// fakeWebhooks reads a webhook written as "<signature>" and either "room_finished <room>"
+// or "audio_published <room> <track>", by the user 7: signed when the signature is its own, and not
+// to be read when the body is empty.
 type fakeWebhooks struct{}
 
 const fakeSignature = "signed by the fake LiveKit"
 
-func (fakeWebhooks) FinishedRoomIn(signature string, body []byte) (uuid.UUID, bool, error) {
+func (fakeWebhooks) Read(signature string, body []byte) (meeting.RoomReport, error) {
 	if signature != fakeSignature {
-		return uuid.UUID{}, false, meeting.ErrWebhookNotSigned
+		return nil, meeting.ErrWebhookNotSigned
 	}
 	if len(body) == 0 {
-		return uuid.UUID{}, false, meeting.ErrWebhookNotRead
+		return nil, meeting.ErrWebhookNotRead
 	}
-	event, room, _ := strings.Cut(string(body), " ")
-	if event != "room_finished" {
-		return uuid.UUID{}, false, nil
-	}
+	event, rest, _ := strings.Cut(string(body), " ")
+	room, track, _ := strings.Cut(rest, " ")
 	if meetingID, err := uuid.Parse(room); err == nil {
-		return meetingID, true, nil
+		switch event {
+		case "room_finished":
+			return meeting.RoomFinished{MeetingID: meetingID}, nil
+		case "audio_published":
+			return meeting.AudioTrackPublished{MeetingID: meetingID, TrackID: meeting.TrackID(track), UserID: 7}, nil
+		}
 	}
-	return uuid.UUID{}, false, nil
+	return meeting.NothingToActOn{}, nil
+}
+
+func audioPublished(meetingID uuid.UUID) []byte {
+	return []byte("audio_published " + meetingID.String() + " TR_AMk7Qz")
+}
+
+// fakeTracks keeps the tracks in the order they were added. It knows the end of a meeting
+// from endedAt.
+type fakeTracks struct {
+	mu      sync.Mutex
+	kept    []meeting.RecordedTrack
+	endedAt map[uuid.UUID]time.Time
+	failed  bool
+	// keepsNothing fails only what became of a track, once it was added.
+	keepsNothing bool
+}
+
+func (f *fakeTracks) AddOnce(_ context.Context, published meeting.RecordedTrack) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failed {
+		return errStorageFailed
+	}
+	if !slices.ContainsFunc(f.kept, func(kept meeting.RecordedTrack) bool { return kept.ID == published.ID }) {
+		f.kept = append(f.kept, published)
+	}
+	return nil
+}
+
+func (f *fakeTracks) Unsettled(context.Context) ([]meeting.UnsettledTrack, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failed {
+		return nil, errStorageFailed
+	}
+	var unsettled []meeting.UnsettledTrack
+	for _, kept := range f.kept {
+		if kept.Status == meeting.TrackWaiting || kept.Status == meeting.TrackRecording {
+			unsettled = append(unsettled, meeting.UnsettledTrack{RecordedTrack: kept, MeetingEndedAt: f.endedAt[kept.MeetingID]})
+		}
+	}
+	return unsettled, nil
+}
+
+func (f *fakeTracks) Keep(_ context.Context, changed meeting.RecordedTrack) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failed || f.keepsNothing {
+		return errStorageFailed
+	}
+	for at := range f.kept {
+		if f.kept[at].ID == changed.ID {
+			f.kept[at] = changed
+		}
+	}
+	return nil
+}
+
+func (f *fakeTracks) all() []meeting.RecordedTrack {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.kept)
+}
+
+// fakeRecorder records as LiveKit would and lists what it records, as LiveKit 1.14.0 and
+// Egress 1.15.0 did when they were tried for ADR 0005. Down, it does neither.
+type fakeRecorder struct {
+	mu     sync.Mutex
+	down   bool
+	listed map[uuid.UUID][]meeting.RoomRecording
+	// refuses are the tracks it does not start to record.
+	refuses []meeting.TrackID
+	// startsLate are the tracks it starts to record without answering in time, and
+	// late the recordings of them that it does not list yet.
+	startsLate []meeting.TrackID
+	late       []meeting.RecordedTrack
+	// whileStarting, when set, runs in the middle of starting a recording.
+	whileStarting func()
+	// afterListing, when set, runs once it has listed what it records.
+	afterListing func()
+	asked        []meeting.TrackID
+}
+
+func (f *fakeRecorder) Record(_ context.Context, track meeting.RecordedTrack) error {
+	f.mu.Lock()
+	whileStarting := f.whileStarting
+	f.mu.Unlock()
+	if whileStarting != nil {
+		whileStarting()
+	}
+
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.asked = append(f.asked, track.ID)
+	if f.down || slices.Contains(f.refuses, track.ID) {
+		return meeting.ErrTrackNotRecorded
+	}
+	if slices.Contains(f.startsLate, track.ID) {
+		f.late = append(f.late, track)
+		return meeting.ErrTrackNotRecorded
+	}
+	f.list(track)
+	return nil
+}
+
+func (f *fakeRecorder) list(track meeting.RecordedTrack) {
+	if f.listed == nil {
+		f.listed = map[uuid.UUID][]meeting.RoomRecording{}
+	}
+	f.listed[track.MeetingID] = append(f.listed[track.MeetingID], meeting.RoomRecording{TrackID: track.ID, Status: meeting.RoomRecordingRunning})
+}
+
+// listsTheLate makes it list the recordings that started without an answer.
+func (f *fakeRecorder) listsTheLate() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, track := range f.late {
+		f.list(track)
+	}
+	f.late = nil
+}
+
+func (f *fakeRecorder) RecordingsOf(_ context.Context, meetingID uuid.UUID) ([]meeting.RoomRecording, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.down {
+		return nil, meeting.ErrRecordingsNotListed
+	}
+	if f.afterListing != nil {
+		defer f.afterListing()
+	}
+	return slices.Clone(f.listed[meetingID]), nil
+}
+
+func (f *fakeRecorder) isDown(down bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.down = down
+}
+
+// tracksAskedFor are the tracks it was asked to record, by their ids.
+func (f *fakeRecorder) tracksAskedFor() []meeting.TrackID {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Sorted(slices.Values(f.asked))
 }

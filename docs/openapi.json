@@ -694,7 +694,7 @@
             "post": {
                 "operationId": "receiveLiveKitWebhook",
                 "summary": "Receive a webhook of LiveKit",
-                "description": "Called by LiveKit, not by a browser: the path is outside `/api`, which is all nginx routes to Meet from outside. No cookie is read. LiveKit signs each webhook with the API key Meet holds for it: the `Authorization` header carries a token signed with the API secret that holds the SHA-256 of the body, and Meet verifies both before it reads the body. Of all that LiveKit sends, Meet acts on `room_finished`: the meeting whose id is the room's name is marked `ended`. Every other event, a room no meeting has, and a meeting that has ended already change nothing and are answered `200`, so that LiveKit does not send them again.",
+                "description": "Called by LiveKit, not by a browser: the path is outside `/api`, which is all nginx routes to Meet from outside. No cookie is read. LiveKit signs each webhook with the API key Meet holds for it: the `Authorization` header carries a token signed with the API secret that holds the SHA-256 of the body, and Meet verifies both before it reads the body. Of all that LiveKit sends, Meet acts on two events. On `room_finished` the meeting whose id is the room's name is marked `ended`. On `track_published`, for an audio track in the room of a recorded meeting, the track is stored, to be recorded right after the answer; a track stored already stays as it is. Every other event or kind of track, a room no meeting has, a track of a meeting not recorded, and the finished room of a meeting that has ended already change nothing and are answered `200`, so that LiveKit does not send them again.",
                 "security": [
                     {
                         "liveKitSignature": []
@@ -706,7 +706,7 @@
                         "application/webhook+json": {
                             "schema": {
                                 "type": "object",
-                                "description": "LiveKit's `WebhookEvent`. Meet reads `event` and `room.name` and ignores the rest.",
+                                "description": "LiveKit's `WebhookEvent`. Meet reads `event`, `room.name` and, for a published track, `track.sid`, `track.type` and `participant.identity`, and ignores the rest.",
                                 "properties": {
                                     "event": {
                                         "type": "string",
@@ -737,7 +737,7 @@
                 },
                 "responses": {
                     "200": {
-                        "description": "The webhook is signed by LiveKit. The meeting of a finished room is ended; anything else is ignored. No body"
+                        "description": "The webhook is signed by LiveKit. The meeting of a finished room is ended, the audio track published in a recorded meeting is stored; anything else is ignored. No body"
                     },
                     "400": {
                         "description": "Signed by LiveKit, and not a webhook Meet can read: LiveKit writes its webhooks in a way this Meet does not know",

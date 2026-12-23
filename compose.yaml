@@ -59,6 +59,8 @@ services:
     command: --dev --bind 0.0.0.0 --node-ip 127.0.0.1
     environment:
       LIVEKIT_CONFIG: |
+        rtc:
+          advertise_internal_ip: true
         room:
           auto_create: false
         webhook:

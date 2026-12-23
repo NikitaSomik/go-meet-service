@@ -41,6 +41,12 @@ The audio of a meeting its creator chose to record: one file per participant's a
 track, written by LiveKit into the S3 storage and handed to Transcript once the meeting has ended.
 _Avoid_: egress (outside the LiveKit adapter), capture, upload
 
+**Recorded track**:
+One participant's audio track of a recorded meeting, from its publishing to its file. It is
+`waiting` until LiveKit records it, then `recording`, and ends as `finished`, with its file
+and when that began, or `failed`. A participant who joins or publishes again has another one.
+_Avoid_: egress (outside the LiveKit adapter), stream, participant's recording
+
 **Recording choice**:
 What the creator chose when starting a meeting: whether it is recorded and, if so, its
 language, English, German or Ukrainian, or none, for Transcript to detect. Fixed for the
@@ -57,9 +63,15 @@ An open meeting whose limit of minutes has passed since it started. Meet ends it
 closes its room. A meeting without limits is never out of time.
 _Avoid_: expired, timed out, overdue
 
+**Round**:
+What Meet does by itself every ten seconds, and at once when an audio track to record is
+published, one at a time: it ends the meetings out of time and sees the recorded tracks to
+their files.
+_Avoid_: job, cron, poll, sweep
+
 **Webhook**:
-What LiveKit tells Meet about a room, signed with the API key Meet holds. Meet acts on one
-kind, `room_finished`.
+What LiveKit tells Meet about a room, signed with the API key Meet holds. Meet acts on two
+kinds: `room_finished`, and `track_published` of an audio track.
 _Avoid_: callback, event, notification
 
 ## Services
