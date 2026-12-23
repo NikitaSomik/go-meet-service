@@ -346,3 +346,66 @@ func (f *fakeRecorder) tracksAskedFor() []meeting.TrackID {
 	defer f.mu.Unlock()
 	return slices.Sorted(slices.Values(f.asked))
 }
+
+// fakeRecordings gives the recordings that are ready until they are kept as handed over.
+type fakeRecordings struct {
+	ready      []meeting.Recording
+	handedOver map[uuid.UUID]time.Time
+	failed     bool
+	// failsOnce fails only the first load.
+	failsOnce bool
+	// keepsNothing fails only what was handed over.
+	keepsNothing bool
+}
+
+func (f *fakeRecordings) ReadyToHandOver(context.Context) ([]meeting.Recording, error) {
+	if f.failed {
+		return nil, errStorageFailed
+	}
+	if f.failsOnce {
+		f.failsOnce = false
+		return nil, errStorageFailed
+	}
+	var ready []meeting.Recording
+	for _, recording := range f.ready {
+		if _, isHandedOver := f.handedOver[recording.MeetingID]; !isHandedOver {
+			ready = append(ready, recording)
+		}
+	}
+	return ready, nil
+}
+
+func (f *fakeRecordings) KeepHandedOver(_ context.Context, meetingID uuid.UUID, at time.Time) error {
+	if f.keepsNothing {
+		return errStorageFailed
+	}
+	if f.handedOver == nil {
+		f.handedOver = map[uuid.UUID]time.Time{}
+	}
+	f.handedOver[meetingID] = at
+	return nil
+}
+
+// fakeTranscriber takes recordings as Transcript does and remembers them.
+type fakeTranscriber struct {
+	taken []meeting.Recording
+	asked int
+	down  bool
+	// silentOn is a meeting whose recording it never answers about.
+	silentOn uuid.UUID
+	// refuses is a meeting whose recording it does not take; refusesAll is every one.
+	refuses    uuid.UUID
+	refusesAll bool
+}
+
+func (f *fakeTranscriber) Take(_ context.Context, recording meeting.Recording) error {
+	f.asked++
+	if f.down || recording.MeetingID == f.silentOn {
+		return meeting.ErrTranscriberUnavailable
+	}
+	if f.refusesAll || recording.MeetingID == f.refuses {
+		return meeting.ErrRecordingRefused
+	}
+	f.taken = append(f.taken, recording)
+	return nil
+}

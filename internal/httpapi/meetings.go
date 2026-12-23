@@ -290,6 +290,8 @@ type meetingAttributes struct {
 	Recorded bool    `json:"recorded"`
 	// Language is null when the creator did not give one, and for a meeting not recorded.
 	Language *string `json:"language"`
+	// RecordingState is null for a meeting not recorded.
+	RecordingState *string `json:"recording_state"`
 }
 
 type limitsAttributes struct {
@@ -317,10 +319,11 @@ type resourceLinks struct {
 
 func documentOf(m meeting.Meeting) resourceDocument {
 	attributes := meetingAttributes{
-		Status:    string(m.Status),
-		CreatedAt: m.CreatedAt.UTC().Format(dateTimeLayout),
-		Recorded:  m.Recording.Recorded,
-		Language:  languageOrNull(m.Recording.Language),
+		Status:         string(m.Status),
+		CreatedAt:      m.CreatedAt.UTC().Format(dateTimeLayout),
+		Recorded:       m.Recording.Recorded,
+		Language:       languageOrNull(m.Recording.Language),
+		RecordingState: recordingStateOrNull(m.RecordingState()),
 	}
 	if m.Limits != nil {
 		attributes.Limits = &limitsAttributes{Participants: m.Limits.Participants, Minutes: m.Limits.Minutes}
@@ -356,6 +359,8 @@ type roomAttributes struct {
 	Token    string  `json:"token"`
 	Recorded bool    `json:"recorded"`
 	Language *string `json:"language"`
+	// RecordingState is null for a meeting not recorded.
+	RecordingState *string `json:"recording_state"`
 }
 
 // roomDocumentOf names the room as LiveKit does, by its meeting's id.
@@ -366,10 +371,11 @@ func roomDocumentOf(entry meeting.RoomEntry) resourceDocument {
 			Type: "rooms",
 			ID:   entry.MeetingID.String(),
 			Attributes: roomAttributes{
-				URL:      entry.URL,
-				Token:    entry.Token,
-				Recorded: entry.Recording.Recorded,
-				Language: languageOrNull(entry.Recording.Language),
+				URL:            entry.URL,
+				Token:          entry.Token,
+				Recorded:       entry.Recording.Recorded,
+				Language:       languageOrNull(entry.Recording.Language),
+				RecordingState: recordingStateOrNull(entry.RecordingState),
 			},
 		},
 	}
@@ -385,4 +391,12 @@ func languageOrNull(language meeting.Language) *string {
 
 func pathOf(m meeting.Meeting) string {
 	return meetingsPath + "/" + m.ID.String()
+}
+
+func recordingStateOrNull(state meeting.RecordingState) *string {
+	if state == meeting.NoRecording {
+		return nil
+	}
+	name := string(state)
+	return &name
 }

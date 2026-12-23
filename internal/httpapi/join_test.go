@@ -19,7 +19,7 @@ func roomDocument(meetingID string, userID meeting.UserID) string {
 		"data": {
 			"type": "rooms",
 			"id": "` + meetingID + `",
-			"attributes": {"url": "wss://livekit.example.com", "token": "` + liveKitTokenOf(userID, meetingID) + `", "recorded": false, "language": null}
+			"attributes": {"url": "wss://livekit.example.com", "token": "` + liveKitTokenOf(userID, meetingID) + `", "recorded": false, "language": null, "recording_state": null}
 		}
 	}`
 }

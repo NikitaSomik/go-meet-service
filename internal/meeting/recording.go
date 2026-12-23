@@ -48,3 +48,32 @@ func (c RecordingChoice) Check() error {
 	}
 	return nil
 }
+
+// RecordingState is where the recording of a meeting stands, so that a page knows whether
+// to wait for a transcript.
+type RecordingState string
+
+const (
+	// NoRecording is a meeting whose creator did not choose to record it.
+	NoRecording RecordingState = ""
+	// RecordingUnderway lasts from the start of the meeting until Transcript takes the
+	// recording, unless the meeting ends without one.
+	RecordingUnderway   RecordingState = "recording"
+	RecordingHandedOver RecordingState = "handed_over"
+	// RecordingEmpty is a recorded meeting that ended with no audio track published:
+	// Transcript is given nothing.
+	RecordingEmpty RecordingState = "empty"
+)
+
+func (m Meeting) RecordingState() RecordingState {
+	if !m.Recording.Recorded {
+		return NoRecording
+	}
+	if !m.HandedOverAt.IsZero() {
+		return RecordingHandedOver
+	}
+	if m.Status == StatusEnded && !m.HasTracks {
+		return RecordingEmpty
+	}
+	return RecordingUnderway
+}

@@ -42,10 +42,11 @@ func TestJoinOpensTheRoomOnTheFirstJoinAndLetsTheMemberIn(t *testing.T) {
 			}
 
 			want := meeting.RoomEntry{
-				MeetingID: kept.ID,
-				URL:       "wss://livekit.example.com",
-				Token:     fmt.Sprintf("the LiveKit token of user %d for the room %s", viewer, kept.ID),
-				Recording: meeting.RecordingChoice{Recorded: true, Language: meeting.LanguageGerman},
+				MeetingID:      kept.ID,
+				URL:            "wss://livekit.example.com",
+				Token:          fmt.Sprintf("the LiveKit token of user %d for the room %s", viewer, kept.ID),
+				Recording:      meeting.RecordingChoice{Recorded: true, Language: meeting.LanguageGerman},
+				RecordingState: meeting.RecordingUnderway,
 			}
 			if entry != want {
 				t.Errorf("got %+v, want %+v", entry, want)

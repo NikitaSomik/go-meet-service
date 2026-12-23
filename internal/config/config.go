@@ -36,6 +36,10 @@ type Config struct {
 	RabbitMQURL string
 	// AccessSignalsExchange is the fanout exchange the monolith sends its signals to.
 	AccessSignalsExchange string
+	// TranscriptURL is where Transcript's internal endpoints are reached.
+	TranscriptURL *url.URL
+	// RecordingsToken is what Meet presents to them.
+	RecordingsToken string
 }
 
 // FromEnv takes the lookup instead of calling os.LookupEnv so that a test can give it an
@@ -53,6 +57,8 @@ func FromEnv(lookupEnv func(name string) (string, bool)) (Config, error) {
 	applicationOrigin := env.value("APPLICATION_ORIGIN")
 	cfg.RabbitMQURL = env.value("RABBITMQ_URL")
 	cfg.AccessSignalsExchange = env.value("ACCESS_SIGNALS_EXCHANGE")
+	transcriptURL := env.value("TRANSCRIPT_URL")
+	cfg.RecordingsToken = env.value("RECORDINGS_TOKEN")
 	if err := env.missingVariables(); err != nil {
 		return Config{}, err
 	}
@@ -75,6 +81,9 @@ func FromEnv(lookupEnv func(name string) (string, bool)) (Config, error) {
 	}
 	if err := checkRabbitMQURL(cfg.RabbitMQURL); err != nil {
 		return Config{}, fmt.Errorf("RABBITMQ_URL: %w", err)
+	}
+	if cfg.TranscriptURL, err = httpURL(transcriptURL); err != nil {
+		return Config{}, fmt.Errorf("TRANSCRIPT_URL: %w", err)
 	}
 	return cfg, nil
 }

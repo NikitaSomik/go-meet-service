@@ -48,6 +48,9 @@ func (m *Meetings) Add(ctx context.Context, started meeting.Meeting) error {
 const meetingColumns = `id, workspace_id, creator_id, status, participants_limit, minutes_limit, created_at, has_room, ended_at,
 	recorded, language`
 
+// readColumns are those of meetings and what Meet reads beside them.
+const readColumns = meetingColumns + `, handed_over_at, EXISTS (SELECT FROM recorded_tracks t WHERE t.meeting_id = meetings.id)`
+
 // languageOrNull stores a meeting without a language as NULL.
 func languageOrNull(language meeting.Language) *string {
 	if language == meeting.NoLanguage {
@@ -57,7 +60,7 @@ func languageOrNull(language meeting.Language) *string {
 	return &code
 }
 
-// momentOrNull stores the zero time, which is the end of a meeting still open, as NULL.
+// momentOrNull stores the zero time, which stands for what has not happened yet, as NULL.
 func momentOrNull(moment time.Time) *time.Time {
 	if moment.IsZero() {
 		return nil
@@ -67,7 +70,7 @@ func momentOrNull(moment time.Time) *time.Time {
 
 // Find returns meeting.ErrNotFound when no meeting has the id.
 func (m *Meetings) Find(ctx context.Context, id uuid.UUID) (meeting.Meeting, error) {
-	row := m.db.QueryRow(ctx, `SELECT `+meetingColumns+` FROM meetings WHERE id = $1`, [16]byte(id))
+	row := m.db.QueryRow(ctx, `SELECT `+readColumns+` FROM meetings WHERE id = $1`, [16]byte(id))
 	found, err := meetingIn(row)
 	if err != nil {
 		return meeting.Meeting{}, fmt.Errorf("load meeting %s: %w", id, err)
@@ -125,7 +128,7 @@ func (m *Meetings) HoldToEnd(
 // they were started.
 func (m *Meetings) OutOfTime(ctx context.Context, at time.Time) ([]meeting.Meeting, error) {
 	rows, err := m.db.Query(ctx,
-		`SELECT `+meetingColumns+` FROM meetings
+		`SELECT `+readColumns+` FROM meetings
 		WHERE status = 'open' AND minutes_limit IS NOT NULL AND created_at + make_interval(mins => minutes_limit) <= $1
 		ORDER BY created_at`,
 		at,
@@ -163,7 +166,7 @@ func (m *Meetings) hold(
 	if _, err := tx.Exec(ctx, `SELECT set_config('lock_timeout', $1, true)`, waitAtMost); err != nil {
 		return meeting.Meeting{}, fmt.Errorf("hold meeting %s: %w", id, err)
 	}
-	row := tx.QueryRow(ctx, `SELECT `+meetingColumns+` FROM meetings WHERE id = $1 FOR UPDATE`, [16]byte(id))
+	row := tx.QueryRow(ctx, `SELECT `+readColumns+` FROM meetings WHERE id = $1 FOR UPDATE`, [16]byte(id))
 	held, err := meetingIn(row)
 	var refused *pgconn.PgError
 	if errors.As(err, &refused) && refused.Code == lockNotAvailable {
@@ -182,20 +185,20 @@ func (m *Meetings) hold(
 	return changed, nil
 }
 
-// meetingIn reads a row of meetingColumns; a row that is not there is meeting.ErrNotFound.
+// meetingIn reads a row of readColumns; a row that is not there is meeting.ErrNotFound.
 func meetingIn(row pgx.Row) (meeting.Meeting, error) {
 	var (
 		meetingID, workspaceID          [16]byte
 		creatorID                       int64
 		status                          string
 		participantsLimit, minutesLimit *int
-		endedAt                         *time.Time
+		endedAt, handedOverAt           *time.Time
 		language                        *string
 		found                           = meeting.Meeting{}
 	)
 	err := row.Scan(
 		&meetingID, &workspaceID, &creatorID, &status, &participantsLimit, &minutesLimit, &found.CreatedAt, &found.HasRoom, &endedAt,
-		&found.Recording.Recorded, &language,
+		&found.Recording.Recorded, &language, &handedOverAt, &found.HasTracks,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return meeting.Meeting{}, meeting.ErrNotFound
@@ -212,6 +215,9 @@ func meetingIn(row pgx.Row) (meeting.Meeting, error) {
 	}
 	if endedAt != nil {
 		found.EndedAt = *endedAt
+	}
+	if handedOverAt != nil {
+		found.HandedOverAt = *handedOverAt
 	}
 	if language != nil {
 		found.Recording.Language = meeting.Language(*language)

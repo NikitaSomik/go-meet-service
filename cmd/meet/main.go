@@ -25,6 +25,7 @@ import (
 	"github.com/nikitasomik/go-meet-service/internal/meeting"
 	"github.com/nikitasomik/go-meet-service/internal/monolith"
 	"github.com/nikitasomik/go-meet-service/internal/postgres"
+	"github.com/nikitasomik/go-meet-service/internal/transcript"
 )
 
 const (
@@ -48,9 +49,16 @@ const (
 	// busy. One that starts later than this is found in its list by the next round.
 	recordingStartsWithin = 5 * time.Second
 
+	// Transcript gives its own database 2 seconds to take a recording before it answers 503.
+	transcriptAnswersWithin = 3 * time.Second
+
 	// How late a meeting may end after its minutes are up, how long a track LiveKit refused
 	// to record waits for the next try, and how late Meet learns that one has its file.
 	roundsRunEvery = 10 * time.Second
+
+	// How long a recording waits for its hand-over once it is ready, and for the next try
+	// when Transcript did not take it.
+	handOverRunsEvery = 10 * time.Second
 
 	expiredAccessIsSweptEvery = time.Minute
 
@@ -152,6 +160,12 @@ func serve(ctx context.Context, lookupEnv func(string) (string, bool), logger *s
 		time.Now,
 		logger,
 	)
+	handOver := meeting.NewHandOver(
+		postgres.NewRecordings(db),
+		transcript.NewTranscriber(cfg.TranscriptURL, cfg.RecordingsToken, transcriptAnswersWithin),
+		time.Now,
+		logger,
+	)
 	rounds := meeting.NewRounds(ender, tracks, logger)
 
 	// The rounds stop with Meet, and Meet waits for the one it is in.
@@ -166,6 +180,21 @@ func serve(ctx context.Context, lookupEnv func(string) (string, bool), logger *s
 		ticker.Stop()
 		stopRounds()
 		<-roundsDone
+	}()
+
+	// Beside the rounds, so that a slow Transcript does not hold back a meeting's end or a
+	// recording's start.
+	handingOver, stopHandingOver := context.WithCancel(ctx)
+	handOverTicker := time.NewTicker(handOverRunsEvery)
+	handOverDone := make(chan struct{})
+	go func() {
+		defer close(handOverDone)
+		handOver.Run(handingOver, handOverTicker.C)
+	}()
+	defer func() {
+		handOverTicker.Stop()
+		stopHandingOver()
+		<-handOverDone
 	}()
 
 	server := &http.Server{

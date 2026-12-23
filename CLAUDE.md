@@ -102,7 +102,7 @@ it). PostgreSQL and LiveKit run in Docker: `make up` first. `make help` lists th
   dependency is agreed with Nikita before `go get`.
 - Layout: `cmd/meet` wires the service; `internal/<package>` holds the rest, one package
   per concern (`httpapi`, `accesstoken`, `accesscache`, `meeting`, `postgres`, `livekit`,
-  `monolith`, `config`), and two are imported only by tests: `monolithtest` gives the
+  `monolith`, `transcript`, `config`), and two are imported only by tests: `monolithtest` gives the
   monolith's samples, `postgrestest` empty tables of a test's own;
   `migrations/` holds the SQL files. The domain package imports no adapter; adapters import
   the domain.

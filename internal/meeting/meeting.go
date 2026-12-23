@@ -89,6 +89,10 @@ type Meeting struct {
 	// true after the room has gone.
 	HasRoom   bool
 	Recording RecordingChoice
+	// HasTracks tells whether an audio track was ever published in a recorded meeting.
+	HasTracks bool
+	// HandedOverAt is when Transcript took the recording; the zero time until it does.
+	HandedOverAt time.Time
 }
 
 // End is the one transition a meeting has, whoever ends it: open to ended, for good. A

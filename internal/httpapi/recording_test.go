@@ -87,7 +87,7 @@ func TestJoiningARecordedMeetingTellsTheParticipantBeforeTheyEnter(t *testing.T)
 		"data": {
 			"type": "rooms",
 			"id": "`+id+`",
-			"attributes": {"url": "wss://livekit.example.com", "token": "`+liveKitTokenOf(viewer, id)+`", "recorded": true, "language": "uk"}
+			"attributes": {"url": "wss://livekit.example.com", "token": "`+liveKitTokenOf(viewer, id)+`", "recorded": true, "language": "uk", "recording_state": "recording"}
 		}
 	}`)
 }
