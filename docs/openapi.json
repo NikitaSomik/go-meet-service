@@ -1008,7 +1008,7 @@
                                         "type": "null"
                                     }
                                 ],
-                                "description": "Where the recording stands, so that the page knows whether to wait for a transcript: `recording` from the start of the meeting until Transcript has taken its recording, then `handed_over`; `empty` when the meeting ended with no audio track, and there will be no transcript. `null` when the meeting is not recorded"
+                                "description": "Where the recording stands, so that the page knows whether to wait for a transcript: `recording` from the start of the meeting until Transcript has taken its recording, then `handed_over`; `empty` when the meeting ended with no audio track, so there is no transcript to wait for; in the rare case that LiveKit tells of a track only after the end, it turns into `recording`. `null` when the meeting is not recorded"
                             }
                         }
                     },

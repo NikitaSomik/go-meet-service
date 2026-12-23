@@ -130,8 +130,12 @@ given a backup storage.
 - A `track_published` that LiveKit abandons leaves its track unrecorded, and nothing notices.
   Revisit with the first such track: the round could compare a recorded room's
   participants with its tracks.
-- A track Meet learns of only after its meeting was handed over is recorded nowhere in the
-  transcript: a recording is handed over once.
+- A recording is handed over once, with the tracks Meet knew of when the pass began. One
+  whose `track_published` comes later is not in the transcript, nor is its user among the
+  lost. The meeting has ended by then, so nothing more of that track can be recorded.
+- `empty` is what Meet knows so far: a `track_published` that comes after the end turns it
+  into `recording`, and the lost user is handed over. Revisit both when webhooks come late
+  in real meetings: a hand-over that waits a minute after the end.
 - A recording Transcript keeps refusing is offered every ten seconds, with an error in the
   log each time, and its meeting stays `recording`; a wrong token does that to every one.
   Revisit with the first one: a limit, and a state that says so.

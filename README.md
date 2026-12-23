@@ -140,7 +140,7 @@ the others.
 
 `recording_state` of a meeting tells its page whether to wait for a transcript: `recording`
 from the start until Transcript has taken the recording, then `handed_over`; `empty` when
-the meeting ended with no audio track; `null` when it is not recorded.
+the meeting ended with no audio track, unless LiveKit tells of one late; `null` when it is not recorded.
 
 The meeting endpoints are described in [docs/openapi.json](docs/openapi.json), written by
 hand: the standard library's router generates none. They refuse the way the monolith does,
