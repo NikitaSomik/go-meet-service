@@ -16,7 +16,7 @@ LiveKit sends webhooks, signed with the API secret, among them `room_finished`. 
 arrive at least once: the same one may come twice, and one may come after Meet has already
 ended the meeting itself.
 
-*Corrected on 2026-12-23, in #PR: per LiveKit's documentation webhooks are best-effort, not
+*Corrected on 2026-12-23, in #38: per LiveKit's documentation webhooks are best-effort, not
 at least once: each is tried several times and then abandoned
 ([0005](0005-the-creator-may-record-a-meeting-and-meet-hands-the-recording-to-transcript.md)).
 The decision stands: a lost `room_finished` is among the consequences below.*

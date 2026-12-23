@@ -2,7 +2,7 @@
 
 - Status: accepted
 - Date: YYYY-MM-DD — when the decision reached `main`, taken from git history
-- Implemented in: #PR
+- Implemented in: #36 (the choice), #37 (the tracks), #38 (the hand-over)
 
 ## Context
 
