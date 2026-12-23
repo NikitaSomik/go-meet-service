@@ -65,6 +65,10 @@ func TestRunStopsAtStartWhenTheDatabaseURLIsNotOne(t *testing.T) {
 			return "amqp://guest:guest@rabbitmq:5672/%2f", true
 		case "ACCESS_SIGNALS_EXCHANGE":
 			return "access_signals", true
+		case "TRANSCRIPT_URL":
+			return "http://transcript:8080", true
+		case "RECORDINGS_TOKEN":
+			return "recordings-token-for-tests", true
 		}
 		return "", false
 	}

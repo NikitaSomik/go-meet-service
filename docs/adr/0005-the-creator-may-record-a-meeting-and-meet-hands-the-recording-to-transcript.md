@@ -1,6 +1,6 @@
 # 0005. The creator may record a meeting: LiveKit records each participant's audio into the S3 storage, and Meet hands the recording to Transcript
 
-- Status: proposed
+- Status: accepted
 - Date: YYYY-MM-DD — when the decision reached `main`, taken from git history
 - Implemented in: #PR
 
@@ -71,10 +71,12 @@ given a backup storage.
   answer says its recording is `empty`, and while it is not settled `recording`, then
   `handed_over`, so that the page knows whether to wait for a transcript.
 - **The round that keeps the time limit, every ten seconds, also starts the egresses of
-  `waiting` tracks, asks LiveKit about the `recording` ones and hands over** the
-  meetings that are ready and not handed over yet, and keeps trying until Transcript
-  answers `202`.
-  When it was handed over is stored with the meeting.
+  `waiting` tracks and asks LiveKit about the `recording` ones.**
+- **Beside the round, every ten seconds too, Meet hands over** the meetings that are ready
+  and not handed over yet, and keeps trying until Transcript answers `202`. When it was
+  handed over is stored with the meeting. A recording Transcript refuses holds back no other
+  one; when Transcript does not answer, or answers `502`, `503` or `504`, the rest waits for
+  the next pass, which begins after the recording that was tried.
 
 ## Alternatives considered
 
@@ -97,6 +99,10 @@ given a backup storage.
   that LiveKit sends the webhook again. Nothing to store, but LiveKit gives up after a few
   tries, and until it does, every later webhook of the server waits, `room_finished`
   included.
+
+- **Handing over inside the round.** One loop instead of two, but while Transcript is slow or
+  catches up on what it is owed, no egress starts and no meeting ends: the first words of
+  whoever joins would be lost.
 
 ## Consequences
 
@@ -124,6 +130,12 @@ given a backup storage.
 - A `track_published` that LiveKit abandons leaves its track unrecorded, and nothing notices.
   Revisit with the first such track: the round could compare a recorded room's
   participants with its tracks.
-- When this is implemented, monolith 0034 gets a dated note: meetings may be recorded, and
-  [0002](0002-a-meeting-is-open-then-ended.md) gets one: webhooks are best-effort, not
-  delivered at least once.
+- A track Meet learns of only after its meeting was handed over is recorded nowhere in the
+  transcript: a recording is handed over once.
+- A recording Transcript keeps refusing is offered every ten seconds, with an error in the
+  log each time, and its meeting stays `recording`; a wrong token does that to every one.
+  Revisit with the first one: a limit, and a state that says so.
+- The recorded meetings that ended with no track are never handed over, so each pass rules
+  them out again. Revisit when that query shows among the slow ones: mark them settled.
+- When the platform records meetings, with the hand-over linked in every stack, monolith 0034
+  gets a dated note: meetings may be recorded.

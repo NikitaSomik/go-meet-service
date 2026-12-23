@@ -73,7 +73,7 @@ func TestStartingAMeetingAnswers201WithTheMeetingOpenAndItsLimitsFixed(t *testin
 				"data": {
 					"type": "meetings",
 					"id": "`+id+`",
-					"attributes": {"status": "open", "limits": `+c.wantLimits+`, "created_at": "2126-11-14T10:00:00+00:00", "ended_at": null, "recorded": false, "language": null},
+					"attributes": {"status": "open", "limits": `+c.wantLimits+`, "created_at": "2126-11-14T10:00:00+00:00", "ended_at": null, "recorded": false, "language": null, "recording_state": null},
 					"relationships": {
 						"workspace": {"data": {"type": "workspaces", "id": "`+workspaceID+`"}},
 						"creator": {"data": {"type": "users", "id": "7"}}
@@ -420,7 +420,7 @@ func TestReadingAMeetingAnswers200ToAMemberOfItsWorkspace(t *testing.T) {
 		"data": {
 			"type": "meetings",
 			"id": "` + id + `",
-			"attributes": {"status": "open", "limits": {"participants": 10, "minutes": 120}, "created_at": "2126-11-14T10:00:00+00:00", "ended_at": null, "recorded": false, "language": null},
+			"attributes": {"status": "open", "limits": {"participants": 10, "minutes": 120}, "created_at": "2126-11-14T10:00:00+00:00", "ended_at": null, "recorded": false, "language": null, "recording_state": null},
 			"relationships": {
 				"workspace": {"data": {"type": "workspaces", "id": "` + workspaceID + `"}},
 				"creator": {"data": {"type": "users", "id": "7"}}

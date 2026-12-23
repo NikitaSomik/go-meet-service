@@ -47,6 +47,18 @@ One participant's audio track of a recorded meeting, from its publishing to its 
 and when that began, or `failed`. A participant who joins or publishes again has another one.
 _Avoid_: egress (outside the LiveKit adapter), stream, participant's recording
 
+**Hand-over**:
+Giving Transcript the recording of a meeting that has ended, once every recorded track is
+`finished` or `failed`: its files, whose they are, and the users whose track was lost. Meet
+looks for those that are ready every ten seconds, beside the round. It is done when
+Transcript has taken it, and never done again.
+_Avoid_: upload, export, sending (the files stay in the storage)
+
+**Recording state**:
+Where the recording of a meeting stands: `recording` until it is handed over, `handed_over`,
+or `empty` when the meeting ended with no recorded track.
+_Avoid_: transcript status (that is Transcript's)
+
 **Recording choice**:
 What the creator chose when starting a meeting: whether it is recorded and, if so, its
 language, English, German or Ukrainian, or none, for Transcript to detect. Fixed for the
@@ -84,6 +96,10 @@ _Avoid_: meeting service, video service
 The Symfony application `php-workspace-service`, which owns users, workspaces, permissions
 and plans.
 _Avoid_: backend, main app, core, API (for the monolith)
+
+**Transcript**:
+The service `py-transcript-service`, which turns the recordings Meet hands over into text.
+_Avoid_: transcription service, speech service
 
 **Access**:
 The monolith's answer about one member in one workspace: their permissions and the plan's

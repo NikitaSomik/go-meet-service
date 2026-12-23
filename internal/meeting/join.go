@@ -30,7 +30,8 @@ type RoomEntry struct {
 	// Token is the LiveKit token of one user for this room.
 	Token string
 	// Recording is the meeting's, so that the page tells the participant before they enter.
-	Recording RecordingChoice
+	Recording      RecordingChoice
+	RecordingState RecordingState
 }
 
 type Joiner struct {
@@ -65,7 +66,7 @@ func (j *Joiner) Join(ctx context.Context, token AccessToken, id uuid.UUID) (Roo
 	if err != nil {
 		return RoomEntry{}, err
 	}
-	entry.Recording = joined.Recording
+	entry.Recording, entry.RecordingState = joined.Recording, joined.RecordingState()
 	return entry, nil
 }
 

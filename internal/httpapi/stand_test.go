@@ -34,6 +34,7 @@ import (
 	"github.com/nikitasomik/go-meet-service/internal/monolithtest"
 	"github.com/nikitasomik/go-meet-service/internal/postgres"
 	"github.com/nikitasomik/go-meet-service/internal/postgrestest"
+	"github.com/nikitasomik/go-meet-service/internal/transcript"
 )
 
 const (
@@ -78,13 +79,15 @@ func (c *clock) passes(d time.Duration) {
 }
 
 // stand is Meet as it runs: the real router, PostgreSQL, client of the monolith behind its
-// cache and reader of LiveKit's webhooks, with the monolith played by a fake HTTP server,
-// LiveKit's rooms by a fake behind Meet's port, and access tokens signed by the test's key.
+// cache and reader of LiveKit's webhooks, with the monolith and Transcript played by fake
+// HTTP servers, LiveKit's rooms by a fake behind Meet's port, and access tokens signed by the
+// test's key.
 type stand struct {
 	url        string
 	client     *http.Client
 	monolith   *fakeMonolith
 	liveKit    *fakeLiveKit
+	transcript *fakeTranscript
 	database   *pgxpool.Pool
 	signingKey *rsa.PrivateKey
 	startedAt  time.Time
@@ -93,9 +96,11 @@ type stand struct {
 	// ender is the one the router uses, for a test to run a round of ending the meetings
 	// out of time.
 	ender *meeting.Ender
-	// tracks and rounds are the router's too; a test runs them only on tables of its own.
-	tracks *meeting.TrackKeeper
-	rounds *meeting.Rounds
+	// tracks and rounds are the router's too, handOver is what runs beside it; a test runs
+	// them only on tables of its own.
+	tracks   *meeting.TrackKeeper
+	handOver *meeting.HandOver
+	rounds   *meeting.Rounds
 }
 
 func newStand(t *testing.T) *stand {
@@ -165,6 +170,13 @@ func newStandOn(t *testing.T, pool *pgxpool.Pool, now time.Time, answersWithin, 
 	webhooks := livekit.NewWebhooks(livekit.Server{APIKey: liveKitsAPIKey, APISecret: liveKitsAPISecret})
 	ender := meeting.NewEnder(reader, meetings, liveKit, clock.Now, slog.New(slog.DiscardHandler))
 	tracks := meeting.NewTrackKeeper(meetings, postgres.NewRecordedTracks(pool), liveKit, clock.Now, slog.New(slog.DiscardHandler))
+	transcriptsFake := newFakeTranscript(t)
+	handOver := meeting.NewHandOver(
+		postgres.NewRecordings(pool),
+		transcript.NewTranscriber(transcriptsFake.url(t), recordingsToken, transcriptAnswersWithin),
+		clock.Now,
+		slog.New(slog.DiscardHandler),
+	)
 	rounds := meeting.NewRounds(ender, tracks, slog.New(slog.DiscardHandler))
 
 	server := httptest.NewServer(httpapi.NewRouter(
@@ -181,8 +193,8 @@ func newStandOn(t *testing.T, pool *pgxpool.Pool, now time.Time, answersWithin, 
 	t.Cleanup(server.Close)
 
 	return &stand{
-		url: server.URL, client: server.Client(), monolith: fake, liveKit: liveKit, database: pool,
-		signingKey: signingKey, startedAt: now, clock: clock, ender: ender, tracks: tracks, rounds: rounds,
+		url: server.URL, client: server.Client(), monolith: fake, liveKit: liveKit, transcript: transcriptsFake, database: pool,
+		signingKey: signingKey, startedAt: now, clock: clock, ender: ender, tracks: tracks, handOver: handOver, rounds: rounds,
 	}
 }
 

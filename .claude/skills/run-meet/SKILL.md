@@ -24,6 +24,7 @@ Locally, as the README's "Run it" says:
 {
   echo "ACCESS_TOKEN_PUBLIC_KEY=\"$(cat ../php-workspace-service/config/jwt/public.pem)\""
   echo "MONOLITH_SERVICE_TOKEN=$(grep '^MEET_SERVICE_TOKEN=' ../php-workspace-service/.env.local | cut -d= -f2-)"
+  echo "RECORDINGS_TOKEN=$(grep -s '^RECORDINGS_TOKEN=' ../py-transcript-service/.env.local | cut -d= -f2- | grep . || openssl rand -hex 32)"
 } > .env.local
 make up-with-monolith
 ```
@@ -38,9 +39,9 @@ only through the session's proxy. Run instead, from the repository root:
 
 It starts Docker with `mirror.gcr.io` as its registry mirror, builds Meet's image from its
 own Dockerfile with the proxy and its certificate added in front, writes `.env.local` from
-the monolith's and starts Meet on the monolith's network. It stops with a message when the
-monolith is not running, and refuses to run outside a cloud session, where it would
-overwrite a local `.env.local` and Docker's settings.
+the monolith's and Transcript's and starts Meet on the monolith's network. It stops with a
+message when the monolith is not running, and refuses to run outside a cloud session, where
+it would overwrite a local `.env.local` and Docker's settings.
 
 Ready for meetings means `curl -i http://127.0.0.1:8081/health` answers `200`. It says nothing
 of Egress and the storage: that Meet records is seen by recording a track, as below.
@@ -65,7 +66,15 @@ no media flows without a client. To see a recording, start the meeting with
 `"recorded": true` and publish audio with that token through LiveKit's Go SDK
 (`lksdk.ConnectToRoomWithToken`, then `PublishTrack`); the track is a row of
 `recorded_tracks` in Meet's database and its file an object of the bucket `recordings` on
-`http://127.0.0.1:9000`.
+`http://127.0.0.1:9000`. Once the meeting has ended, Meet hands it to Transcript at
+`http://transcript:8080` and the meeting reads `"recording_state": "handed_over"`. For that,
+start Transcript as its run skill says, before Meet so that Meet takes its token, and give it
+that name:
+
+```sh
+docker network disconnect workspace-network py-transcript-service-api-1
+docker network connect --alias transcript workspace-network py-transcript-service-api-1
+```
 
 ## Stop
 
@@ -84,5 +93,7 @@ it. Never `docker compose down -v`: it deletes the database.
   with `make up-with-monolith`, not `make up`.
 - `503` from Meet: it cannot reach the monolith's internal endpoint, or its
   `MONOLITH_SERVICE_TOKEN` differs from the monolith's `MEET_SERVICE_TOKEN`.
+- A recording that stays `recording` after its meeting ended: Meet's log says what Transcript
+  answered; `401` there is another `RECORDINGS_TOKEN` than Transcript's.
 - `401` from Meet with a valid login: `ACCESS_TOKEN_PUBLIC_KEY` is not the monolith's
   current `config/jwt/public.pem`.

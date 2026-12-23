@@ -38,8 +38,17 @@ func complete(t *testing.T, changed map[string]string) map[string]string {
 		"APPLICATION_ORIGIN":      "https://app.example.com",
 		"RABBITMQ_URL":            "amqp://meet:meet-broker-password-for-tests@rabbitmq:5672/%2f",
 		"ACCESS_SIGNALS_EXCHANGE": "access_signals",
+		"TRANSCRIPT_URL":          "http://transcript:8080",
+		"RECORDINGS_TOKEN":        "recordings-token-for-tests",
 	}
 	maps.Copy(env, changed)
+	return env
+}
+
+func without(env map[string]string, names ...string) map[string]string {
+	for _, name := range names {
+		delete(env, name)
+	}
 	return env
 }
 
@@ -105,6 +114,12 @@ func TestFromEnvReadsEveryVariable(t *testing.T) {
 	}
 	if cfg.AccessSignalsExchange != "access_signals" {
 		t.Errorf("got AccessSignalsExchange %q, want access_signals", cfg.AccessSignalsExchange)
+	}
+	if got := cfg.TranscriptURL; got == nil || got.String() != "http://transcript:8080" {
+		t.Errorf("got TranscriptURL %v, want http://transcript:8080", got)
+	}
+	if cfg.RecordingsToken != "recordings-token-for-tests" {
+		t.Error("got another RecordingsToken than the one in the environment")
 	}
 }
 
@@ -181,6 +196,8 @@ func TestFromEnvRefusesAValueThatIsNotWhatItsVariableHolds(t *testing.T) {
 		"an origin that is a pattern":          {"APPLICATION_ORIGIN", "https://*.example.com"},
 		"an origin of an IPv4-mapped address":  {"APPLICATION_ORIGIN", "http://[::ffff:7f00:1]:8080"},
 		"an origin with a port out of range":   {"APPLICATION_ORIGIN", "https://app.example.com:65536"},
+		"a Transcript URL without a scheme":    {"TRANSCRIPT_URL", "transcript:8080"},
+		"a Transcript URL with credentials":    {"TRANSCRIPT_URL", "http://meet:recordings-token-for-tests@transcript:8080"},
 		"a RabbitMQ URL without a scheme":      {"RABBITMQ_URL", "meet:meet-broker-password-for-tests@rabbitmq:5672"},
 		"a RabbitMQ URL of another scheme":     {"RABBITMQ_URL", "http://meet:meet-broker-password-for-tests@rabbitmq:5672"},
 		"a RabbitMQ URL without a host":        {"RABBITMQ_URL", "amqp://meet:meet-broker-password-for-tests@"},
@@ -198,7 +215,8 @@ func TestFromEnvRefusesAValueThatIsNotWhatItsVariableHolds(t *testing.T) {
 				t.Errorf("got %q, want it to name %s", err, tc.variable)
 			}
 			if strings.Contains(err.Error(), "PRIVATE KEY") || strings.Contains(err.Error(), "meet-service-token-for-tests") ||
-				strings.Contains(err.Error(), "meet-api-secret-for-tests") || strings.Contains(err.Error(), "meet-broker-password-for-tests") {
+				strings.Contains(err.Error(), "meet-api-secret-for-tests") || strings.Contains(err.Error(), "meet-broker-password-for-tests") ||
+				strings.Contains(err.Error(), "recordings-token-for-tests") {
 				t.Errorf("got %q, which shows a secret", err)
 			}
 		})
@@ -266,6 +284,10 @@ func TestFromEnvRefusesAMissingVariableByName(t *testing.T) {
 				"APPLICATION_ORIGIN": "https://app.example.com",
 			},
 			want: "missing required environment variables: RABBITMQ_URL, ACCESS_SIGNALS_EXCHANGE",
+		},
+		"each of Transcript's": {
+			env:  without(complete(t, nil), "TRANSCRIPT_URL", "RECORDINGS_TOKEN"),
+			want: "missing required environment variables: TRANSCRIPT_URL, RECORDINGS_TOKEN",
 		},
 	}
 

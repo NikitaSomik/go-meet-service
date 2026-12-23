@@ -3,6 +3,7 @@ services:
     environment:
       MONOLITH_URL: http://nginx:8080
       RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672/%2f
+      TRANSCRIPT_URL: http://transcript:8080
     networks:
       - default
       - workspace-network

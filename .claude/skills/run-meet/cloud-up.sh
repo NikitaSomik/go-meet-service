@@ -12,6 +12,7 @@ if [ "${CLAUDE_CODE_REMOTE:-}" != true ]; then
   exit 1
 fi
 MONOLITH=../php-workspace-service
+TRANSCRIPT=../py-transcript-service
 CA_DIR=/root/.ccr
 PROXY=${HTTPS_PROXY:-${https_proxy:-}}
 WORK=$(mktemp -d)
@@ -37,5 +38,6 @@ docker tag go-meet-service-meet go-meet-service-migrate
 {
   echo "ACCESS_TOKEN_PUBLIC_KEY=\"$(cat "$MONOLITH/config/jwt/public.pem")\""
   echo "MONOLITH_SERVICE_TOKEN=$(grep '^MEET_SERVICE_TOKEN=' "$MONOLITH/.env.local" | cut -d= -f2-)"
+  echo "RECORDINGS_TOKEN=$(grep -s '^RECORDINGS_TOKEN=' "$TRANSCRIPT/.env.local" | cut -d= -f2- | grep . || openssl rand -hex 32)"
 } > .env.local
 docker compose -f compose.yaml -f compose.monolith.yaml up -d --wait --no-build --force-recreate meet livekit egress
