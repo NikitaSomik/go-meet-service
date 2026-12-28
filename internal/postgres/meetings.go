@@ -180,6 +180,23 @@ func (m *Meetings) OutOfTime(ctx context.Context, at time.Time) ([]meeting.Meeti
 	return outOfTime, nil
 }
 
+// NotJoinedStartedBy returns the open meetings started at the moment or before it that no
+// one has joined.
+func (m *Meetings) NotJoinedStartedBy(ctx context.Context, startedAt time.Time) ([]meeting.Meeting, error) {
+	rows, err := m.db.Query(ctx,
+		`SELECT `+readColumns+` FROM meetings WHERE status = 'open' AND NOT has_room AND created_at <= $1 ORDER BY created_at`,
+		startedAt,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("load the meetings nobody joined, started by %s: %w", startedAt.Format(time.RFC3339), err)
+	}
+	notJoined, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (meeting.Meeting, error) { return meetingIn(row) })
+	if err != nil {
+		return nil, fmt.Errorf("load the meetings nobody joined, started by %s: %w", startedAt.Format(time.RFC3339), err)
+	}
+	return notJoined, nil
+}
+
 // hold runs change with the meeting's row locked and commits what change wrote through
 // tx; when change fails, nothing is kept.
 func (m *Meetings) hold(

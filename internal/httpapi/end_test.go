@@ -1,6 +1,7 @@
 package httpapi_test
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
@@ -387,6 +388,50 @@ func TestARoundEndsTheMeetingsAtTheirLimitOfMinutesAndLeavesTheOthersOpen(t *tes
 		t.Errorf("closed the rooms of %v, want of %s and of none of the test's others", closed, ofTeam)
 	}
 	assertAnswer(t, s.joinMeeting(t, s.tokenOf(t, owner), ofTeam), http.StatusConflict, errorDocument("409", "The meeting has ended."))
+}
+
+func TestARoundEndsAMeetingNobodyJoinedInAQuarterOfAnHour(t *testing.T) {
+	t.Parallel()
+	s := newStandWithTablesOfItsOwn(t)
+	workspaceID := newWorkspaceID()
+	s.monolith.memberWithoutLimitsHas(workspaceID, owner, ownersPermissions())
+	recorded := meetingIDIn(t, s.startMeeting(t, s.tokenOf(t, owner), `{"workspace_id": "`+workspaceID+`", "recorded": true}`).body)
+	joined := s.idOfMeetingStartedByOwner(t, workspaceID)
+	if got := s.joinMeeting(t, s.tokenOf(t, owner), joined); got.status != http.StatusOK {
+		t.Fatalf("join: got %d %s", got.status, got.body)
+	}
+	s.clock.passes(time.Minute)
+	later := s.idOfMeetingStartedByOwner(t, workspaceID)
+	s.clock.passes(14 * time.Minute)
+
+	s.runOneRound(t)
+
+	read := s.readMeeting(t, s.tokenOf(t, owner), recorded)
+	if want := `"status":"ended"`; !strings.Contains(read.body, want) {
+		t.Errorf("got %s, want it to have %s", read.body, want)
+	}
+	if want := `"recording_state":"empty"`; !strings.Contains(read.body, want) {
+		t.Errorf("got %s, want it to have %s", read.body, want)
+	}
+	assertAnswer(t, s.joinMeeting(t, s.tokenOf(t, owner), recorded), http.StatusConflict, errorDocument("409", "The meeting has ended."))
+	s.assertStillOpen(t, joined)
+	s.assertStillOpen(t, later)
+}
+
+// runOneRound returns once a whole round is over: a tick is taken only after the round
+// before it.
+func (s *stand) runOneRound(t *testing.T) {
+	t.Helper()
+
+	ctx, stop := context.WithCancel(t.Context())
+	ticks, stopped := make(chan time.Time), make(chan struct{})
+	go func() {
+		defer close(stopped)
+		s.rounds.Run(ctx, ticks)
+	}()
+	ticks <- s.clock.Now()
+	stop()
+	<-stopped
 }
 
 // roomFinishedWebhook is LiveKit's webhook about a room that finished, as it writes one.

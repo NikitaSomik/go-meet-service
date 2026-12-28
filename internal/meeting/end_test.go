@@ -473,3 +473,115 @@ func TestRoundsEndNothingBeforeTheLimitAndStopsWhenToldTo(t *testing.T) {
 		t.Errorf("the meeting is kept as %+v with %d rooms closed, want it open as it was", meetings.kept[bounded.ID], len(rooms.closed))
 	}
 }
+
+func quarterPastTen() time.Time {
+	return tenOClock().Add(15 * time.Minute)
+}
+
+func TestEndThoseNobodyJoinedEndsAMeetingAQuarterOfAnHourAfterItsStartAndNotBefore(t *testing.T) {
+	t.Parallel()
+
+	limits := &meeting.Limits{Participants: 10, Minutes: 120}
+	cases := map[string]struct {
+		limits    *meeting.Limits
+		hasRoom   bool
+		now       time.Time
+		wantEnded bool
+	}{
+		"a second before":        {now: quarterPastTen().Add(-time.Second), wantEnded: false},
+		"at the quarter":         {now: quarterPastTen(), wantEnded: true},
+		"a day later":            {now: quarterPastTen().Add(24 * time.Hour), wantEnded: true},
+		"with limits":            {limits: limits, now: quarterPastTen(), wantEnded: true},
+		"joined, a day later":    {hasRoom: true, now: quarterPastTen().Add(24 * time.Hour), wantEnded: false},
+		"joined, at the quarter": {hasRoom: true, now: quarterPastTen(), wantEnded: false},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			kept := keptMeeting()
+			kept.Limits, kept.HasRoom = c.limits, c.hasRoom
+			meetings := keeping(kept)
+			// LiveKit is not asked, so its being down does not matter.
+			rooms := &fakeRooms{down: true}
+
+			err := newEnderAt(func() time.Time { return c.now }, &fakeAccess{}, meetings, rooms).EndThoseNobodyJoined(t.Context())
+			if err != nil {
+				t.Fatalf("EndThoseNobodyJoined: %v", err)
+			}
+
+			want := kept
+			if c.wantEnded {
+				want.Status, want.EndedAt = meeting.StatusEnded, c.now
+			}
+			if got := meetings.kept[kept.ID]; !reflect.DeepEqual(got, want) {
+				t.Errorf("the meeting is kept as %+v, want %+v", got, want)
+			}
+		})
+	}
+}
+
+func TestEndThoseNobodyJoinedPassesOverAMeetingThatChangedBeforeItWasHeld(t *testing.T) {
+	t.Parallel()
+
+	for name, change := range map[string]func(m *meeting.Meeting){
+		"joined":                func(m *meeting.Meeting) { m.HasRoom = true },
+		"ended by someone else": func(m *meeting.Meeting) { m.Status, m.EndedAt = meeting.StatusEnded, tenOClock().Add(time.Minute) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			kept := keptMeeting()
+			meetings := keeping(kept)
+			meetings.changedMeanwhile = change
+			rooms := &fakeRooms{}
+
+			if err := newEnderAt(quarterPastTen, &fakeAccess{}, meetings, rooms).EndThoseNobodyJoined(t.Context()); err != nil {
+				t.Errorf("got %v, want no error", err)
+			}
+
+			want := kept
+			change(&want)
+			if got := meetings.kept[kept.ID]; !reflect.DeepEqual(got, want) {
+				t.Errorf("the meeting is kept as %+v, want %+v", got, want)
+			}
+			if len(rooms.closed) != 0 {
+				t.Errorf("closed %d rooms, want none", len(rooms.closed))
+			}
+		})
+	}
+}
+
+func TestEndThoseNobodyJoinedEndsTheOthersWhenOneIsHeldTooLong(t *testing.T) {
+	t.Parallel()
+	held, other := keptMeeting(), keptMeeting()
+	other.CreatedAt = held.CreatedAt.Add(time.Minute)
+	meetings := keeping(held, other)
+	meetings.heldTooLong = held.ID
+	ender := newEnderAt(halfPastTen, &fakeAccess{}, meetings, &fakeRooms{})
+
+	err := ender.EndThoseNobodyJoined(t.Context())
+
+	if !errors.Is(err, meeting.ErrHeldTooLong) {
+		t.Errorf("got %v, want meeting.ErrHeldTooLong", err)
+	}
+	if meetings.kept[held.ID].Status != meeting.StatusOpen || meetings.kept[other.ID].Status != meeting.StatusEnded {
+		t.Errorf("kept %+v, want the held one open and the other ended", meetings.kept)
+	}
+
+	meetings.heldTooLong = uuid.UUID{}
+	if err := ender.EndThoseNobodyJoined(t.Context()); err != nil {
+		t.Fatalf("EndThoseNobodyJoined once the meeting is let go: %v", err)
+	}
+	if meetings.kept[held.ID].Status != meeting.StatusEnded {
+		t.Error("the meeting is kept open at the next try")
+	}
+}
+
+func TestEndThoseNobodyJoinedFailsWhenTheMeetingsCannotBeLoaded(t *testing.T) {
+	t.Parallel()
+
+	err := newEnderAt(quarterPastTen, &fakeAccess{}, &fakeMeetings{failed: true}, &fakeRooms{}).EndThoseNobodyJoined(t.Context())
+
+	if !errors.Is(err, errStorageFailed) {
+		t.Errorf("got %v, want the storage's failure", err)
+	}
+}

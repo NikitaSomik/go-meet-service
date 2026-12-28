@@ -36,6 +36,9 @@ type Meetings interface {
 	// OutOfTime returns the open meetings whose minutes had run out at the moment. A
 	// meeting without limits never runs out.
 	OutOfTime(ctx context.Context, at time.Time) ([]Meeting, error)
+	// NotJoinedStartedBy returns the open meetings started at the moment or before it whose
+	// room no join has opened.
+	NotJoinedStartedBy(ctx context.Context, startedAt time.Time) ([]Meeting, error)
 }
 
 type Starter struct {
