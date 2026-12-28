@@ -27,6 +27,7 @@ Meet's own records are in [docs/adr](docs/adr/README.md):
 | How often does Meet ask the monolith? | Once per access token and workspace in 15 minutes: Meet keeps the answer in memory and forgets it on the monolith's signal; 5 minutes while the signals are lost | [0004](docs/adr/0004-meet-keeps-a-members-access-in-memory-and-forgets-it-on-a-signal.md) |
 | Is a meeting recorded? | When its creator chooses so: LiveKit then records each participant's audio, one file per audio track, into the platform's S3 storage, Meet keeps which file is whose and when it began, and hands the recording to Transcript once the meeting has ended, until Transcript takes it | [0005](docs/adr/0005-the-creator-may-record-a-meeting-and-meet-hands-the-recording-to-transcript.md) |
 | Has a meeting a name? | When its creator gives one at its start, up to 200 characters on one line, fixed for its life; otherwise the answer says it has none | [0006](docs/adr/0006-a-meeting-may-have-a-name-given-at-its-start.md) |
+| Which meetings does a member see? | Those of a workspace they may view, the last started first, all or only the open or ended ones, in the monolith's pages; the workspace is always named | [0007](docs/adr/0007-the-meetings-of-a-workspace-are-listed-for-whoever-may-view-it.md) |
 
 The words are in the [glossary](GLOSSARY.md).
 
@@ -54,8 +55,8 @@ flowchart LR
   ([0034](https://github.com/NikitaSomik/php-workspace-service/blob/main/docs/adr/0034-meetings-run-in-a-separate-go-service.md)).
 - It verifies the access token itself, with the monolith's public key
   ([0035](https://github.com/NikitaSomik/php-workspace-service/blob/main/docs/adr/0035-access-tokens-signed-with-rs256.md)).
-- It owns no users, workspaces or plans: when a meeting starts, is read, joined or ended
-  by its creator, it asks the monolith what the member may do and what the plan allows,
+- It owns no users, workspaces or plans: when a meeting starts, is listed, read, joined or
+  ended by its creator, it asks the monolith what the member may do and what the plan allows,
   and refuses when the monolith does not answer
   ([0036](https://github.com/NikitaSomik/php-workspace-service/blob/main/docs/adr/0036-meet-asks-the-monolith-for-permissions-and-limits.md)).
   It asks `GET /internal/v1/workspaces/{id}/meeting-access` with its service token in
@@ -77,12 +78,13 @@ flowchart LR
 
 ## What is here now
 
-A member starts a meeting, members read it and join it, and it ends: when its creator ends
+A member starts a meeting, members find it in the list, read it and join it, and it ends: when its creator ends
 it, when its minutes are up, or when everyone has left.
 
 | Endpoint | What it does |
 |---|---|
 | `POST /api/v1/meetings` | Starts a meeting in the workspace of `{"workspace_id": "…"}` for a member who holds `host_meetings`, with the plan's limits fixed at that moment: `201`. With `"recorded": true` the creator chooses to record it, and may give its language, `"language": "en"`, `"de"` or `"uk"`. `"name": "Weekly sync"` says what it is about, for whoever finds it later; without one it has none. All are fixed for the meeting's life |
+| `GET /api/v1/meetings?filter[workspace_id]=…` | Lists the meetings of a workspace to a member of it, the last started first: `200`. `filter[status]` takes only the `open` or the `ended` ones; `page[number]` and `page[size]` turn the pages, 20 meetings each unless asked otherwise. A parameter that is wrong or empty, or no workspace: `422` |
 | `GET /api/v1/meetings/{id}` | Gives the meeting to a member of its workspace, with its name, whether it is recorded, its language and where its recording stands: `200` |
 | `POST /api/v1/meetings/{id}/join` | Lets a member of the meeting's workspace into its room: `200` with LiveKit's address and a LiveKit token of that user for that room, good for ten minutes, and whether the meeting is recorded, its language and where its recording stands, so that the page tells the participant before they enter. The first join opens the room, bounded by the meeting's limit of participants |
 | `POST /api/v1/meetings/{id}/end` | Ends the meeting for its creator: `204`, its room closed in LiveKit, which disconnects whoever is in it, and the meeting `ended` for good |
@@ -109,7 +111,7 @@ serving: every answer kept is cut to 5 minutes from the loss, new ones are kept 
 and Meet reconnects after a random delay below 5 seconds, a bound that doubles with each
 attempt up to a minute until a connection holds a minute, forgets every answer kept, and
 then reads again. A member
-removed while in a meeting stays in its room; their next start, read or join is refused.
+removed while in a meeting stays in its room; their next start, list, read or join is refused.
 
 A meeting with a limit of minutes is ended by Meet when they are up, counted from its
 start, and its room is closed. Meet looks for such meetings every ten seconds and once
@@ -154,7 +156,7 @@ with a JSON:API error document:
 | `404` | The workspace or the meeting does not exist, or the user is not a member of it; the two are not told apart |
 | `405` | A path of the API asked with a method it does not take; `Allow` names the one it takes |
 | `409` | A member joins a meeting that has ended, or its creator ends it again |
-| `422` | `workspace_id` is missing, empty or not a UUID; `name` shows nothing, such as an empty one or one of only spaces, is longer than 200 characters, or has line breaks, other control characters or changes of text direction; `recorded` is not a boolean; `language` is empty, not one of `en`, `de`, `uk`, or given without `"recorded": true`. Fields of a wrong type are answered alone, all of them; only when every type is right are the values checked, every wrong one with its pointer |
+| `422` | `workspace_id` is missing, empty or not a UUID; `name` shows nothing, such as an empty one or one of only spaces, is longer than 200 characters, or has line breaks, other control characters or changes of text direction; `recorded` is not a boolean; `language` is empty, not one of `en`, `de`, `uk`, or given without `"recorded": true`. Fields of a wrong type are answered alone, all of them; only when every type is right are the values checked, every wrong one with its pointer. In the list, a parameter the endpoint knows that is empty or wrong, or no `filter[workspace_id]`, every wrong one by its name |
 | `503` | The monolith is down, slow (2 seconds) or answers something unexpected, such as a refusal of Meet's own service token, when Meet keeps no answer about the member: Meet never guesses a permission. Or LiveKit does not open the room of a first join, or close the room of an end, within 2 seconds: the meeting stays as it was and the request may be sent again. Or a join or an end has waited 3 seconds for another one that holds the meeting |
 
 Meet is configured by environment variables only. Each is required, and a missing one

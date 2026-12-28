@@ -87,6 +87,34 @@ func (m *Meetings) Find(ctx context.Context, id uuid.UUID) (meeting.Meeting, err
 	return found, nil
 }
 
+// OfWorkspace reads the page and the total one after the other, so a meeting started in
+// between may be in one and not in the other.
+func (m *Meetings) OfWorkspace(ctx context.Context, workspaceID uuid.UUID, status meeting.Status, page meeting.Page) (meeting.PageOfMeetings, error) {
+	from := ` FROM meetings WHERE workspace_id = @workspace_id`
+	if status != meeting.AnyStatus {
+		from += ` AND status = @status`
+	}
+	asked := pgx.NamedArgs{
+		"workspace_id": [16]byte(workspaceID), "status": string(status),
+		"size": page.Size, "before": (page.Number - 1) * page.Size,
+	}
+
+	rows, err := m.db.Query(ctx, `SELECT `+readColumns+from+` ORDER BY created_at DESC, id DESC LIMIT @size OFFSET @before`, asked)
+	if err != nil {
+		return meeting.PageOfMeetings{}, fmt.Errorf("list the meetings of workspace %s: %w", workspaceID, err)
+	}
+	onPage, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (meeting.Meeting, error) { return meetingIn(row) })
+	if err != nil {
+		return meeting.PageOfMeetings{}, fmt.Errorf("list the meetings of workspace %s: %w", workspaceID, err)
+	}
+
+	var total int
+	if err := m.db.QueryRow(ctx, `SELECT count(*)`+from, asked).Scan(&total); err != nil {
+		return meeting.PageOfMeetings{}, fmt.Errorf("count the meetings of workspace %s: %w", workspaceID, err)
+	}
+	return meeting.PageOfMeetings{Meetings: onPage, Total: total}, nil
+}
+
 // lockNotAvailable is PostgreSQL's code for a lock not had within lock_timeout.
 const lockNotAvailable = "55P03"
 

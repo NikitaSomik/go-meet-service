@@ -37,10 +37,11 @@ type errorObject struct {
 }
 
 // errorSource names what in the request the error is about: a value in the body, by its
-// JSON Pointer, or a header.
+// JSON Pointer, a query parameter or a header.
 type errorSource struct {
-	Pointer string `json:"pointer,omitempty"`
-	Header  string `json:"header,omitempty"`
+	Pointer   string `json:"pointer,omitempty"`
+	Parameter string `json:"parameter,omitempty"`
+	Header    string `json:"header,omitempty"`
 }
 
 var (
@@ -51,32 +52,33 @@ var (
 	errBodyNotAJSONObject = errors.New("the request body is not a JSON object")
 )
 
-// fieldRefused is a field of a request body, by its JSON Pointer, and why it is refused.
-type fieldRefused struct {
-	pointer string
-	detail  string
+// valueRefused is a value the client sent, by where in the request it is, and why it is
+// refused.
+type valueRefused struct {
+	source errorSource
+	detail string
 }
 
-// invalidFieldsError refuses the fields of a request body, each with its reason.
-type invalidFieldsError struct {
-	refused []fieldRefused
+// invalidValuesError refuses values of a request, each with its reason.
+type invalidValuesError struct {
+	refused []valueRefused
 }
 
-func (e *invalidFieldsError) Error() string {
+func (e *invalidValuesError) Error() string {
 	reasons := make([]string, 0, len(e.refused))
-	for _, field := range e.refused {
-		reasons = append(reasons, field.pointer+": "+field.detail)
+	for _, value := range e.refused {
+		reasons = append(reasons, value.source.Pointer+value.source.Parameter+": "+value.detail)
 	}
 	return strings.Join(reasons, "; ")
 }
 
 // refusalsOf is the one place where an error becomes a status and what the client reads:
-// one error object, or one for each field refused. An error it does not know is a 500.
+// one error object, or one for each value refused. An error it does not know is a 500.
 func refusalsOf(err error) (status int, refusals []errorObject) {
-	var invalidFields *invalidFieldsError
-	if errors.As(err, &invalidFields) {
-		for _, field := range invalidFields.refused {
-			refusals = append(refusals, errorObject{Detail: field.detail, Source: &errorSource{Pointer: field.pointer}})
+	var invalidValues *invalidValuesError
+	if errors.As(err, &invalidValues) {
+		for _, value := range invalidValues.refused {
+			refusals = append(refusals, errorObject{Detail: value.detail, Source: &value.source})
 		}
 		return http.StatusUnprocessableEntity, refusals
 	}

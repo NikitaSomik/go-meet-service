@@ -150,9 +150,9 @@ func (m *meetings) notFound(w http.ResponseWriter, r *http.Request) {
 }
 
 // taking answers a path that exists to a method it does not take.
-func (m *meetings) taking(method string) http.Handler {
+func (m *meetings) taking(methods ...string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Allow", method)
+		w.Header().Set("Allow", strings.Join(methods, ", "))
 		refuse(w, r, m.logger, errMethodNotAllowed)
 	})
 }
@@ -188,38 +188,38 @@ func startAskedIn(w http.ResponseWriter, r *http.Request) (startAsked, error) {
 	var (
 		workspaceID, name, language *string
 		recorded                    *bool
-		refused                     []fieldRefused
+		refused                     []valueRefused
 	)
 	if json.Unmarshal(sentOrNull(fields, "workspace_id"), &workspaceID) != nil {
-		refused = append(refused, fieldRefused{pointer: "/workspace_id", detail: notAString})
+		refused = append(refused, valueRefused{source: errorSource{Pointer: "/workspace_id"}, detail: notAString})
 	}
 	if json.Unmarshal(sentOrNull(fields, "name"), &name) != nil {
-		refused = append(refused, fieldRefused{pointer: "/name", detail: notAString})
+		refused = append(refused, valueRefused{source: errorSource{Pointer: "/name"}, detail: notAString})
 	}
 	if sent, isSent := fields["recorded"]; isSent {
 		if json.Unmarshal(sent, &recorded) != nil || recorded == nil {
-			refused = append(refused, fieldRefused{pointer: "/recorded", detail: notABool})
+			refused = append(refused, valueRefused{source: errorSource{Pointer: "/recorded"}, detail: notABool})
 		}
 	}
 	if json.Unmarshal(sentOrNull(fields, "language"), &language) != nil {
-		refused = append(refused, fieldRefused{pointer: "/language", detail: notAString})
+		refused = append(refused, valueRefused{source: errorSource{Pointer: "/language"}, detail: notAString})
 	}
 	if len(refused) > 0 {
-		return startAsked{}, &invalidFieldsError{refused: refused}
+		return startAsked{}, &invalidValuesError{refused: refused}
 	}
 
 	asked := startAsked{name: meeting.NoName, choice: meeting.RecordingChoice{Recorded: recorded != nil && *recorded, Language: meeting.NoLanguage}}
 	if workspaceID == nil || *workspaceID == "" {
-		refused = append(refused, fieldRefused{pointer: "/workspace_id", detail: blank})
+		refused = append(refused, valueRefused{source: errorSource{Pointer: "/workspace_id"}, detail: blank})
 	} else if parsed, isOne := canonicalUUID(*workspaceID); isOne {
 		asked.workspaceID = parsed
 	} else {
-		refused = append(refused, fieldRefused{pointer: "/workspace_id", detail: notAUUID})
+		refused = append(refused, valueRefused{source: errorSource{Pointer: "/workspace_id"}, detail: notAUUID})
 	}
 	if name != nil {
 		parsed, err := meeting.ParseName(*name)
 		if err != nil {
-			refused = append(refused, fieldRefused{pointer: "/name", detail: whyNoName(err)})
+			refused = append(refused, valueRefused{source: errorSource{Pointer: "/name"}, detail: whyNoName(err)})
 		}
 		asked.name = parsed
 	}
@@ -229,7 +229,7 @@ func startAskedIn(w http.ResponseWriter, r *http.Request) (startAsked, error) {
 		}
 	}
 	if len(refused) > 0 {
-		return startAsked{}, &invalidFieldsError{refused: refused}
+		return startAsked{}, &invalidValuesError{refused: refused}
 	}
 	return asked, nil
 }
@@ -246,20 +246,20 @@ func whyNoName(err error) string {
 }
 
 // languageRefusedIn puts the language sent into the choice, or says why it is refused.
-func languageRefusedIn(sent string, choice *meeting.RecordingChoice) (fieldRefused, bool) {
+func languageRefusedIn(sent string, choice *meeting.RecordingChoice) (valueRefused, bool) {
 	const pointer = "/language"
 	if sent == "" {
-		return fieldRefused{pointer: pointer, detail: blank}, true
+		return valueRefused{source: errorSource{Pointer: pointer}, detail: blank}, true
 	}
 	language, err := meeting.ParseLanguage(sent)
 	if err != nil {
-		return fieldRefused{pointer: pointer, detail: unknownLanguage}, true
+		return valueRefused{source: errorSource{Pointer: pointer}, detail: unknownLanguage}, true
 	}
 	choice.Language = language
 	if choice.Check() != nil {
-		return fieldRefused{pointer: pointer, detail: languageWithoutARecording}, true
+		return valueRefused{source: errorSource{Pointer: pointer}, detail: languageWithoutARecording}, true
 	}
-	return fieldRefused{}, false
+	return valueRefused{}, false
 }
 
 // jsonObjectIn reads a plain JSON body that is one object, by its fields.
@@ -345,6 +345,10 @@ type resourceLinks struct {
 }
 
 func documentOf(m meeting.Meeting) resourceDocument {
+	return resourceDocument{JSONAPI: jsonAPIObject{Version: "1.1"}, Data: resourceOf(m)}
+}
+
+func resourceOf(m meeting.Meeting) meetingResource {
 	attributes := meetingAttributes{
 		Name:           nameOrNull(m.Name),
 		Status:         string(m.Status),
@@ -361,18 +365,15 @@ func documentOf(m meeting.Meeting) resourceDocument {
 		attributes.EndedAt = &endedAt
 	}
 
-	return resourceDocument{
-		JSONAPI: jsonAPIObject{Version: "1.1"},
-		Data: meetingResource{
-			Type:       "meetings",
-			ID:         m.ID.String(),
-			Attributes: attributes,
-			Relationships: meetingRelationships{
-				Workspace: relationship{Data: resourceIdentifier{Type: "workspaces", ID: m.WorkspaceID.String()}},
-				Creator:   relationship{Data: resourceIdentifier{Type: "users", ID: strconv.FormatInt(int64(m.CreatorID), 10)}},
-			},
-			Links: resourceLinks{Self: pathOf(m)},
+	return meetingResource{
+		Type:       "meetings",
+		ID:         m.ID.String(),
+		Attributes: attributes,
+		Relationships: meetingRelationships{
+			Workspace: relationship{Data: resourceIdentifier{Type: "workspaces", ID: m.WorkspaceID.String()}},
+			Creator:   relationship{Data: resourceIdentifier{Type: "users", ID: strconv.FormatInt(int64(m.CreatorID), 10)}},
 		},
+		Links: resourceLinks{Self: pathOf(m)},
 	}
 }
 

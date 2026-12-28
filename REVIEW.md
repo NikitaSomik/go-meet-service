@@ -32,7 +32,7 @@ silently.
 ### What Meet owns (monolith's 0034, 0035, 0036, 0043; Meet's 0004)
 - The user comes from a verified access token (RS256, the public key, `exp` checked) and
   nothing else: no user id from the body, the path or a header.
-- Every start, read, join and end gets the member's access from the monolith, or from
+- Every start, list, read, join and end gets the member's access from the monolith, or from
   `accesscache` within 0043's lifetimes (5 minutes for a member, 30 seconds for a refusal);
   nothing else keeps a permission or a limit, and a failure is never kept.
 - The monolith not answering, answering late or answering something unexpected is a `503`,

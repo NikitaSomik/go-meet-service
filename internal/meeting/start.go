@@ -18,6 +18,10 @@ type Meetings interface {
 	Add(ctx context.Context, started Meeting) error
 	// Find fails with ErrNotFound when no meeting has the id.
 	Find(ctx context.Context, id uuid.UUID) (Meeting, error)
+	// OfWorkspace returns a page of the workspace's meetings in the status, the last
+	// started first, and how many there are; AnyStatus takes them all. A page past the last
+	// one has none.
+	OfWorkspace(ctx context.Context, workspaceID uuid.UUID, status Status, page Page) (PageOfMeetings, error)
 	// HoldForRoom holds the meeting of the id, so that a second call for it waits for
 	// this one, and runs open with the meeting as it is then. When open succeeds the
 	// meeting is kept as having a room and returned so; when it fails nothing is kept and

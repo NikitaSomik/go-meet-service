@@ -1,7 +1,7 @@
 # 0006. A meeting may have a name, given by its creator at its start
 
 - Status: accepted
-- Date: YYYY-MM-DD — when the decision reached `main`, taken from git history
+- Date: 2026-12-28
 - Implemented in: #41
 
 ## Context
