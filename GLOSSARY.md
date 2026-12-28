@@ -59,6 +59,10 @@ Where the recording of a meeting stands: `recording` until it is handed over, `h
 or `empty` when the meeting ended with no recorded track.
 _Avoid_: transcript status (that is Transcript's)
 
+**Name (of a meeting)**:
+What the creator called a meeting when starting it, if they did. Fixed for the meeting's life.
+_Avoid_: title, subject, topic
+
 **Recording choice**:
 What the creator chose when starting a meeting: whether it is recorded and, if so, its
 language, English, German or Ukrainian, or none, for Transcript to detect. Fixed for the
