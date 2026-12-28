@@ -52,7 +52,7 @@ The decision stands: a lost `room_finished` is among the consequences below.*
   without a limit is never found. The first round runs when Meet starts, which ends the
   meetings whose time ran out while it was down. A meeting ends at most ten seconds late.
 
-  *Extended on YYYY-MM-DD, in #PR: the same round ends an open meeting that no one has joined
+  *Extended on 2026-12-29, in #43: the same round ends an open meeting that no one has joined
   15 minutes after its start, so that it does not stay in the list of meetings going on
   ([0007](0007-the-meetings-of-a-workspace-are-listed-for-whoever-may-view-it.md)). It has no
   room, and LiveKit is not asked. Of this end and a first join at once, either the join has
@@ -97,7 +97,7 @@ The decision stands: a lost `room_finished` is among the consequences below.*
 - A meeting whose `room_finished` never arrives and which has no time limit stays `open`.
   Accepted for now: with `BILLING_LIMITS` on, every meeting has a limit.
 - A meeting that is started and never joined has no room and gets no webhook; it ends by
-  its time limit or its creator. *Since #PR also 15 minutes after its start: whoever comes
+  its time limit or its creator. *Since #43 also 15 minutes after its start: whoever comes
   later starts another. That includes a meeting whose joins were all answered `503` because
   LiveKit was down for those 15 minutes.*
 - A join opens the room before anyone is in it. When nobody connects within LiveKit's
@@ -108,7 +108,7 @@ The decision stands: a lost `room_finished` is among the consequences below.*
   error: it means LiveKit writes its webhooks in a way this Meet does not know.
 - The round reads the database every ten seconds, through a partial index on the open
   meetings that have a limit. Two instances of Meet would both run it; the hold on the
-  meeting makes the second one find it `ended`. *Since #PR it also reads the open meetings
+  meeting makes the second one find it `ended`. *Since #43 it also reads the open meetings
   nobody has joined, through a partial index of their own.*
 - With LiveKit not creating rooms by itself, a meeting whose room LiveKit has closed and
   whose `room_finished` was lost stays `open` with no room behind it: a join is answered a
