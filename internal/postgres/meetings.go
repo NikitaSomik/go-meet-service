@@ -34,10 +34,10 @@ func (m *Meetings) Add(ctx context.Context, started meeting.Meeting) error {
 	}
 
 	_, err := m.db.Exec(ctx,
-		`INSERT INTO meetings (`+meetingColumns+`) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+		`INSERT INTO meetings (`+meetingColumns+`) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
 		[16]byte(started.ID), [16]byte(started.WorkspaceID), int64(started.CreatorID), string(started.Status),
 		participantsLimit, minutesLimit, started.CreatedAt, started.HasRoom, momentOrNull(started.EndedAt),
-		started.Recording.Recorded, languageOrNull(started.Recording.Language),
+		started.Recording.Recorded, languageOrNull(started.Recording.Language), nameOrNull(started.Name),
 	)
 	if err != nil {
 		return fmt.Errorf("store meeting %s: %w", started.ID, err)
@@ -46,10 +46,19 @@ func (m *Meetings) Add(ctx context.Context, started meeting.Meeting) error {
 }
 
 const meetingColumns = `id, workspace_id, creator_id, status, participants_limit, minutes_limit, created_at, has_room, ended_at,
-	recorded, language`
+	recorded, language, name`
 
 // readColumns are those of meetings and what Meet reads beside them.
 const readColumns = meetingColumns + `, handed_over_at, EXISTS (SELECT FROM recorded_tracks t WHERE t.meeting_id = meetings.id)`
+
+// nameOrNull stores a meeting without a name as NULL.
+func nameOrNull(name meeting.Name) *string {
+	if name == meeting.NoName {
+		return nil
+	}
+	given := string(name)
+	return &given
+}
 
 // languageOrNull stores a meeting without a language as NULL.
 func languageOrNull(language meeting.Language) *string {
@@ -193,12 +202,12 @@ func meetingIn(row pgx.Row) (meeting.Meeting, error) {
 		status                          string
 		participantsLimit, minutesLimit *int
 		endedAt, handedOverAt           *time.Time
-		language                        *string
+		language, name                  *string
 		found                           = meeting.Meeting{}
 	)
 	err := row.Scan(
 		&meetingID, &workspaceID, &creatorID, &status, &participantsLimit, &minutesLimit, &found.CreatedAt, &found.HasRoom, &endedAt,
-		&found.Recording.Recorded, &language, &handedOverAt, &found.HasTracks,
+		&found.Recording.Recorded, &language, &name, &handedOverAt, &found.HasTracks,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return meeting.Meeting{}, meeting.ErrNotFound
@@ -218,6 +227,9 @@ func meetingIn(row pgx.Row) (meeting.Meeting, error) {
 	}
 	if handedOverAt != nil {
 		found.HandedOverAt = *handedOverAt
+	}
+	if name != nil {
+		found.Name = meeting.Name(*name)
 	}
 	if language != nil {
 		found.Recording.Language = meeting.Language(*language)

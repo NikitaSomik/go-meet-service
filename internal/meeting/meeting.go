@@ -79,7 +79,9 @@ type Meeting struct {
 	ID          uuid.UUID
 	WorkspaceID uuid.UUID
 	CreatorID   UserID
-	Status      Status
+	// Name is NoName when the creator gave none; fixed for the meeting's life.
+	Name   Name
+	Status Status
 	// Limits are those of the plan when the meeting started; nil when it had none.
 	Limits    *Limits
 	CreatedAt time.Time

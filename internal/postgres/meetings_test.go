@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"reflect"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -77,6 +78,35 @@ func TestFindGivesBackTheMeetingThatWasAdded(t *testing.T) {
 			found.CreatedAt = added.CreatedAt
 			if !reflect.DeepEqual(found, added) {
 				t.Errorf("got %+v, want %+v", found, added)
+			}
+		})
+	}
+}
+
+func TestFindGivesBackTheNameTheMeetingWasAddedWith(t *testing.T) {
+	t.Parallel()
+
+	for name, given := range map[string]meeting.Name{
+		"a name":         "Gespräch mit Zoë",
+		"no name":        meeting.NoName,
+		"200 characters": meeting.Name(strings.Repeat("ü", meeting.NameAtMost)),
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			meetings := postgres.NewMeetings(migratedDatabase(t), holdsWaitAtMost)
+			added := openMeeting(nil)
+			added.Name = given
+
+			if err := meetings.Add(t.Context(), added); err != nil {
+				t.Fatalf("Add: %v", err)
+			}
+			found, err := meetings.Find(t.Context(), added.ID)
+			if err != nil {
+				t.Fatalf("Find: %v", err)
+			}
+
+			if found.Name != given {
+				t.Errorf("got %q, want %q", found.Name, given)
 			}
 		})
 	}
@@ -161,6 +191,10 @@ func TestTheTableRefusesAMeetingThatCannotBe(t *testing.T) {
 		"a limit of no minutes": {
 			change:     func(m *meeting.Meeting) { m.Limits = &meeting.Limits{Participants: 3, Minutes: 0} },
 			constraint: "meetings_limits_are_positive",
+		},
+		"a name of 201 characters": {
+			change:     func(m *meeting.Meeting) { m.Name = meeting.Name(strings.Repeat("ü", 201)) },
+			constraint: "meetings_name_is_not_empty_or_too_long",
 		},
 		"a language a recording may not be in": {
 			change:     func(m *meeting.Meeting) { m.Recording = meeting.RecordingChoice{Recorded: true, Language: "fr"} },

@@ -171,21 +171,23 @@ func TestStartingAMeetingAnswersEveryFieldOfAWrongTypeAloneAndEveryWrongValueOnl
 		want []fieldRefused
 	}{
 		"every field of a wrong type": {
-			body: `{"workspace_id": 7, "recorded": "yes", "language": 1}`,
+			body: `{"workspace_id": 7, "name": 1, "recorded": "yes", "language": 1}`,
 			want: []fieldRefused{
 				{"/workspace_id", "This value should be of type string."},
+				{"/name", "This value should be of type string."},
 				{"/recorded", "This value should be of type bool."},
 				{"/language", "This value should be of type string."},
 			},
 		},
 		"a wrong type beside wrong values": {
-			body: `{"workspace_id": "", "recorded": 1, "language": "fr"}`,
+			body: `{"workspace_id": "", "name": "", "recorded": 1, "language": "fr"}`,
 			want: []fieldRefused{{"/recorded", "This value should be of type bool."}},
 		},
 		"every wrong value": {
-			body: `{"workspace_id": "the-workspace", "recorded": true, "language": "fr"}`,
+			body: `{"workspace_id": "the-workspace", "name": " ", "recorded": true, "language": "fr"}`,
 			want: []fieldRefused{
 				{"/workspace_id", "This value is not a valid UUID."},
+				{"/name", "This value should not be blank."},
 				{"/language", unknownLanguage},
 			},
 		},

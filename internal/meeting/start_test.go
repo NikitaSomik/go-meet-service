@@ -35,13 +35,13 @@ func TestStartOpensAMeetingWithTheLimitsOfThatMoment(t *testing.T) {
 			}}
 			meetings := &fakeMeetings{}
 
-			started, err := meeting.NewStarter(access, meetings, tenOClock).Start(t.Context(), tokenOf(host), workspaceID, notRecorded())
+			started, err := meeting.NewStarter(access, meetings, tenOClock).Start(t.Context(), tokenOf(host), workspaceID, "Weekly sync", notRecorded())
 			if err != nil {
 				t.Fatalf("Start: %v", err)
 			}
 
 			want := meeting.Meeting{
-				ID: started.ID, WorkspaceID: workspaceID, CreatorID: host,
+				ID: started.ID, WorkspaceID: workspaceID, CreatorID: host, Name: "Weekly sync",
 				Status: meeting.StatusOpen, Limits: limits, CreatedAt: tenOClock(),
 			}
 			if !reflect.DeepEqual(started, want) {
@@ -79,7 +79,7 @@ func TestStartRefusesWhoMayNotHostAndKeepsNothing(t *testing.T) {
 			}}
 			meetings := &fakeMeetings{}
 
-			_, err := meeting.NewStarter(access, meetings, tenOClock).Start(t.Context(), tokenOf(c.userID), workspaceID, notRecorded())
+			_, err := meeting.NewStarter(access, meetings, tenOClock).Start(t.Context(), tokenOf(c.userID), workspaceID, meeting.NoName, notRecorded())
 
 			if !errors.Is(err, c.want) {
 				t.Errorf("got %v, want %v", err, c.want)
@@ -98,7 +98,7 @@ func TestStartFailsWhenTheMeetingCannotBeKept(t *testing.T) {
 		{workspaceID, host}: {Permissions: []meeting.Permission{meeting.PermissionHostMeetings}},
 	}}
 
-	_, err := meeting.NewStarter(access, &fakeMeetings{failed: true}, tenOClock).Start(t.Context(), tokenOf(host), workspaceID, notRecorded())
+	_, err := meeting.NewStarter(access, &fakeMeetings{failed: true}, tenOClock).Start(t.Context(), tokenOf(host), workspaceID, meeting.NoName, notRecorded())
 
 	if !errors.Is(err, errStorageFailed) {
 		t.Errorf("got %v, want the storage's failure", err)
@@ -125,7 +125,7 @@ func TestStartKeepsTheRecordingChoiceOfTheCreator(t *testing.T) {
 			}}
 			meetings := &fakeMeetings{}
 
-			started, err := meeting.NewStarter(access, meetings, tenOClock).Start(t.Context(), tokenOf(host), workspaceID, choice)
+			started, err := meeting.NewStarter(access, meetings, tenOClock).Start(t.Context(), tokenOf(host), workspaceID, meeting.NoName, choice)
 			if err != nil {
 				t.Fatalf("Start: %v", err)
 			}
@@ -149,7 +149,7 @@ func TestStartRefusesALanguageWithoutARecordingBeforeAskingTheMonolith(t *testin
 	meetings := &fakeMeetings{}
 
 	_, err := meeting.NewStarter(access, meetings, tenOClock).
-		Start(t.Context(), tokenOf(host), workspaceID, meeting.RecordingChoice{Recorded: false, Language: meeting.LanguageGerman})
+		Start(t.Context(), tokenOf(host), workspaceID, meeting.NoName, meeting.RecordingChoice{Recorded: false, Language: meeting.LanguageGerman})
 
 	if !errors.Is(err, meeting.ErrLanguageWithoutRecording) {
 		t.Errorf("got %v, want ErrLanguageWithoutRecording", err)

@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"mime"
@@ -63,7 +64,7 @@ func (m *meetings) start(w http.ResponseWriter, r *http.Request, token meeting.A
 		refuse(w, r, m.logger, err)
 		return
 	}
-	started, err := m.starter.Start(r.Context(), token, asked.workspaceID, asked.choice)
+	started, err := m.starter.Start(r.Context(), token, asked.workspaceID, asked.name, asked.choice)
 	if err != nil {
 		refuse(w, r, m.logger, err)
 		return
@@ -159,6 +160,7 @@ func (m *meetings) taking(method string) http.Handler {
 // startAsked is what a request to start a meeting asks for.
 type startAsked struct {
 	workspaceID uuid.UUID
+	name        meeting.Name
 	choice      meeting.RecordingChoice
 }
 
@@ -167,11 +169,13 @@ const (
 	notAString                = "This value should be of type string."
 	notABool                  = "This value should be of type bool."
 	notAUUID                  = "This value is not a valid UUID."
+	nameTooLong               = "This value is too long. It should have 200 characters or less."
+	controlCharacters         = "This value should not contain line breaks or other control characters."
 	unknownLanguage           = `The value you selected is not a valid choice. Use "en", "de" or "uk".`
 	languageWithoutARecording = "This value should be null. Give a language only to a meeting that is recorded."
 )
 
-// startAskedIn reads `workspace_id`, `recorded` and `language` from a plain JSON body;
+// startAskedIn reads `workspace_id`, `name`, `recorded` and `language` from a plain JSON body;
 // fields Meet does not know are ignored, as the monolith ignores them. It reads as the
 // monolith's payload resolver does: the fields of a wrong type are refused alone, all of
 // them, and only when every type is right are the values checked, every wrong one refused.
@@ -182,12 +186,15 @@ func startAskedIn(w http.ResponseWriter, r *http.Request) (startAsked, error) {
 	}
 
 	var (
-		workspaceID, language *string
-		recorded              *bool
-		refused               []fieldRefused
+		workspaceID, name, language *string
+		recorded                    *bool
+		refused                     []fieldRefused
 	)
 	if json.Unmarshal(sentOrNull(fields, "workspace_id"), &workspaceID) != nil {
 		refused = append(refused, fieldRefused{pointer: "/workspace_id", detail: notAString})
+	}
+	if json.Unmarshal(sentOrNull(fields, "name"), &name) != nil {
+		refused = append(refused, fieldRefused{pointer: "/name", detail: notAString})
 	}
 	if sent, isSent := fields["recorded"]; isSent {
 		if json.Unmarshal(sent, &recorded) != nil || recorded == nil {
@@ -201,13 +208,20 @@ func startAskedIn(w http.ResponseWriter, r *http.Request) (startAsked, error) {
 		return startAsked{}, &invalidFieldsError{refused: refused}
 	}
 
-	asked := startAsked{choice: meeting.RecordingChoice{Recorded: recorded != nil && *recorded, Language: meeting.NoLanguage}}
+	asked := startAsked{name: meeting.NoName, choice: meeting.RecordingChoice{Recorded: recorded != nil && *recorded, Language: meeting.NoLanguage}}
 	if workspaceID == nil || *workspaceID == "" {
 		refused = append(refused, fieldRefused{pointer: "/workspace_id", detail: blank})
 	} else if parsed, isOne := canonicalUUID(*workspaceID); isOne {
 		asked.workspaceID = parsed
 	} else {
 		refused = append(refused, fieldRefused{pointer: "/workspace_id", detail: notAUUID})
+	}
+	if name != nil {
+		parsed, err := meeting.ParseName(*name)
+		if err != nil {
+			refused = append(refused, fieldRefused{pointer: "/name", detail: whyNoName(err)})
+		}
+		asked.name = parsed
 	}
 	if language != nil {
 		if refusal, isRefused := languageRefusedIn(*language, &asked.choice); isRefused {
@@ -218,6 +232,17 @@ func startAskedIn(w http.ResponseWriter, r *http.Request) (startAsked, error) {
 		return startAsked{}, &invalidFieldsError{refused: refused}
 	}
 	return asked, nil
+}
+
+func whyNoName(err error) string {
+	switch {
+	case errors.Is(err, meeting.ErrNameTooLong):
+		return nameTooLong
+	case errors.Is(err, meeting.ErrNameWithControlCharacters):
+		return controlCharacters
+	default:
+		return blank
+	}
 }
 
 // languageRefusedIn puts the language sent into the choice, or says why it is refused.
@@ -282,6 +307,8 @@ type meetingResource struct {
 }
 
 type meetingAttributes struct {
+	// Name is null when the creator gave none.
+	Name      *string           `json:"name"`
 	Status    string            `json:"status"`
 	Limits    *limitsAttributes `json:"limits"`
 	CreatedAt string            `json:"created_at"`
@@ -319,6 +346,7 @@ type resourceLinks struct {
 
 func documentOf(m meeting.Meeting) resourceDocument {
 	attributes := meetingAttributes{
+		Name:           nameOrNull(m.Name),
 		Status:         string(m.Status),
 		CreatedAt:      m.CreatedAt.UTC().Format(dateTimeLayout),
 		Recorded:       m.Recording.Recorded,
@@ -379,6 +407,14 @@ func roomDocumentOf(entry meeting.RoomEntry) resourceDocument {
 			},
 		},
 	}
+}
+
+func nameOrNull(name meeting.Name) *string {
+	if name == meeting.NoName {
+		return nil
+	}
+	given := string(name)
+	return &given
 }
 
 func languageOrNull(language meeting.Language) *string {

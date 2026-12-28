@@ -88,6 +88,7 @@ func TestEndingAMeetingAnswers204ToItsCreatorClosesItsRoomAndLeavesItEnded(t *te
 					"type": "meetings",
 					"id": "`+id+`",
 					"attributes": {
+						"name": null,
 						"status": "ended",
 						"limits": {"participants": 10, "minutes": 120},
 						"created_at": "2126-11-14T10:00:00+00:00",

@@ -42,3 +42,4 @@ Statuses:
 | [0003](0003-migrations-are-sql-files-applied-by-meet-migrate.md) | Migrations are SQL files in the binary, applied by `meet migrate`, not when Meet starts | accepted | 2026-11-14 |
 | [0004](0004-meet-keeps-a-members-access-in-memory-and-forgets-it-on-a-signal.md) | Meet keeps a member's access in memory for minutes, and forgets it on the monolith's signal | accepted | YYYY-MM-DD |
 | [0005](0005-the-creator-may-record-a-meeting-and-meet-hands-the-recording-to-transcript.md) | The creator may record a meeting: LiveKit records each participant's audio into the S3 storage, and Meet hands the recording to Transcript | accepted | YYYY-MM-DD |
+| [0006](0006-a-meeting-may-have-a-name-given-at-its-start.md) | A meeting may have a name, given by its creator at its start | accepted | YYYY-MM-DD |

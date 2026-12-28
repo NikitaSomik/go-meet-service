@@ -15,7 +15,7 @@
             "post": {
                 "operationId": "startMeeting",
                 "summary": "Start a meeting in a workspace",
-                "description": "Takes `host_meetings` in the workspace. The meeting is `open` at once, and the limits of the workspace's plan are fixed with it. The creator may choose to record it, with its language; both are fixed with it. Fields the body carries beside `workspace_id`, `recorded` and `language` are ignored.",
+                "description": "Takes `host_meetings` in the workspace. The meeting is `open` at once, and the limits of the workspace's plan are fixed with it. The creator may name it and may choose to record it, with its language; all are fixed with it. Fields the body carries beside `workspace_id`, `name`, `recorded` and `language` are ignored.",
                 "requestBody": {
                     "required": true,
                     "content": {
@@ -25,6 +25,7 @@
                             },
                             "example": {
                                 "workspace_id": "019a7c2e-5b1d-7c3a-9f4e-2a6b8c0d1e2f",
+                                "name": "Weekly sync",
                                 "recorded": true,
                                 "language": "uk"
                             }
@@ -55,6 +56,7 @@
                                         "type": "meetings",
                                         "id": "019a7c2e-9d41-7b0c-8a53-0f6e4d2c1b7a",
                                         "attributes": {
+                                            "name": "Weekly sync",
                                             "status": "open",
                                             "limits": {
                                                 "participants": 10,
@@ -218,7 +220,7 @@
                         }
                     },
                     "422": {
-                        "description": "`workspace_id` is missing, empty, not a string or not a UUID; `recorded` is not a boolean; `language` is not a string, empty, not one of `en`, `de`, `uk`, or given without `recorded: true`. Fields of a wrong type are refused alone, each with its pointer; only when every type is right are the values checked, and every wrong value is refused",
+                        "description": "`workspace_id` is missing, empty, not a string or not a UUID; `name` is not a string, shows nothing (empty, only spaces or only invisible characters), is longer than 200 characters, or has line breaks, other control characters or changes of text direction; `recorded` is not a boolean; `language` is not a string, empty, not one of `en`, `de`, `uk`, or given without `recorded: true`. Fields of a wrong type are refused alone, each with its pointer; only when every type is right are the values checked, and every wrong value is refused",
                         "content": {
                             "application/vnd.api+json": {
                                 "schema": {
@@ -304,6 +306,7 @@
                                         "type": "meetings",
                                         "id": "019a7c2e-9d41-7b0c-8a53-0f6e4d2c1b7a",
                                         "attributes": {
+                                            "name": "Weekly sync",
                                             "status": "open",
                                             "limits": {
                                                 "participants": 10,
@@ -857,6 +860,19 @@
                         "format": "uuid",
                         "description": "The workspace the meeting is for"
                     },
+                    "name": {
+                        "oneOf": [
+                            {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 200
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "description": "What the meeting is about, on one line; fixed for the meeting's life. Spaces around it are dropped before it is checked"
+                    },
                     "recorded": {
                         "type": "boolean",
                         "default": false,
@@ -930,6 +946,7 @@
                     "attributes": {
                         "type": "object",
                         "required": [
+                            "name",
                             "status",
                             "limits",
                             "created_at",
@@ -939,6 +956,17 @@
                             "recording_state"
                         ],
                         "properties": {
+                            "name": {
+                                "oneOf": [
+                                    {
+                                        "type": "string"
+                                    },
+                                    {
+                                        "type": "null"
+                                    }
+                                ],
+                                "description": "What its creator called it when starting it; `null` when they gave no name, and for meetings started before names existed"
+                            },
                             "status": {
                                 "type": "string",
                                 "enum": [
