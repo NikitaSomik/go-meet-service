@@ -80,6 +80,9 @@ func TestListingMeetingsAnswers200WithThePageItsLinksAndTheTotal(t *testing.T) {
 			got := s.listMeetings(t, s.tokenOf(t, reader), "filter[workspace_id]="+workspaceID+"&filter[status]=open&page[number]=2&page[size]=1")
 
 			assertAnswer(t, got, http.StatusOK, want)
+			if cacheControl := got.header.Get("Cache-Control"); cacheControl != "no-cache, private" {
+				t.Errorf("got Cache-Control %q, want the monolith's: the answer is the user's own", cacheControl)
+			}
 		})
 	}
 }
@@ -212,6 +215,28 @@ func TestListingMeetingsAnswers422ToParametersThatAreNotRight(t *testing.T) {
 				refusals = append(refusals, `{"status": "422", "detail": "`+refused[1]+`", "source": {"parameter": "`+refused[0]+`"}}`)
 			}
 			assertAnswer(t, got, http.StatusUnprocessableEntity, `{"jsonapi": {"version": "1.1"}, "errors": [`+strings.Join(refusals, ", ")+`]}`)
+			if asked := s.monolith.timesAsked(); asked != 0 {
+				t.Errorf("the monolith was asked %d times, want 0", asked)
+			}
+		})
+	}
+}
+
+func TestListingMeetingsAnswers400ToAQueryThatCannotBeDecoded(t *testing.T) {
+	t.Parallel()
+
+	for name, broken := range map[string]string{
+		"a status":                       "&filter[status]=%zz",
+		"a size":                         "&page[size]=%zz",
+		"a parameter Meet does not know": "&sort=%zz",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := newStand(t)
+
+			got := s.listMeetings(t, s.tokenOf(t, owner), "filter[workspace_id]="+newWorkspaceID()+broken)
+
+			assertAnswer(t, got, http.StatusBadRequest, errorDocument("400", "Bad Request."))
 			if asked := s.monolith.timesAsked(); asked != 0 {
 				t.Errorf("the monolith was asked %d times, want 0", asked)
 			}

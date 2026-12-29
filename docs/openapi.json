@@ -135,6 +135,27 @@
                             }
                         }
                     },
+                    "400": {
+                        "description": "The query cannot be decoded, such as `%zz` in a value",
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorDocument"
+                                },
+                                "example": {
+                                    "jsonapi": {
+                                        "version": "1.1"
+                                    },
+                                    "errors": [
+                                        {
+                                            "status": "400",
+                                            "detail": "Bad Request."
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    },
                     "401": {
                         "description": "No `access_token` cookie, or a token that is expired, forged, not signed with RS256 or names no user, or one the monolith refuses, such as a token logged out",
                         "content": {
@@ -209,7 +230,7 @@
                         }
                     },
                     "503": {
-                        "description": "The monolith is down, does not answer within 2 seconds or answers something unexpected; Meet never guesses a permission. The answer about a member is kept 5 minutes, and a refusal 30 seconds: a member's access kept before the monolith went down still serves until it expires",
+                        "description": "The monolith is down, does not answer within 2 seconds or answers something unexpected; Meet never guesses a permission. The answer about a member is kept up to 15 minutes, 5 while the monolith's signals are lost, never past the access token's own expiry, and a refusal 30 seconds; a signal makes Meet forget it sooner. A member's access kept before the monolith went down still serves until it expires",
                         "content": {
                             "application/vnd.api+json": {
                                 "schema": {
@@ -470,7 +491,7 @@
                         }
                     },
                     "503": {
-                        "description": "The monolith is down, does not answer within 2 seconds or answers something unexpected; Meet never guesses a permission. The answer about a member is kept 5 minutes, and a refusal 30 seconds: a member's access kept before the monolith went down still serves until it expires",
+                        "description": "The monolith is down, does not answer within 2 seconds or answers something unexpected; Meet never guesses a permission. The answer about a member is kept up to 15 minutes, 5 while the monolith's signals are lost, never past the access token's own expiry, and a refusal 30 seconds; a signal makes Meet forget it sooner. A member's access kept before the monolith went down still serves until it expires",
                         "content": {
                             "application/vnd.api+json": {
                                 "schema": {
@@ -602,7 +623,7 @@
                         }
                     },
                     "503": {
-                        "description": "The monolith is down, does not answer within 2 seconds or answers something unexpected; Meet never guesses a permission. The answer about a member is kept 5 minutes, and a refusal 30 seconds: a member's access kept before the monolith went down still serves until it expires",
+                        "description": "The monolith is down, does not answer within 2 seconds or answers something unexpected; Meet never guesses a permission. The answer about a member is kept up to 15 minutes, 5 while the monolith's signals are lost, never past the access token's own expiry, and a refusal 30 seconds; a signal makes Meet forget it sooner. A member's access kept before the monolith went down still serves until it expires",
                         "content": {
                             "application/vnd.api+json": {
                                 "schema": {
