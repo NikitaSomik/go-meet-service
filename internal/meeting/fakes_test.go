@@ -78,6 +78,22 @@ func (f *fakeMeetings) Find(_ context.Context, id uuid.UUID) (meeting.Meeting, e
 	return found, nil
 }
 
+// OfWorkspace gives every meeting kept of the workspace in the status: the order and the
+// pages are the table's, tested there.
+func (f *fakeMeetings) OfWorkspace(_ context.Context, workspaceID uuid.UUID, status meeting.Status, _ meeting.Page) (meeting.PageOfMeetings, error) {
+	if f.failed {
+		return meeting.PageOfMeetings{}, errStorageFailed
+	}
+	var listed meeting.PageOfMeetings
+	for _, kept := range f.kept {
+		if kept.WorkspaceID == workspaceID && (status == meeting.AnyStatus || kept.Status == status) {
+			listed.Meetings = append(listed.Meetings, kept)
+			listed.Total++
+		}
+	}
+	return listed, nil
+}
+
 // HoldForRoom is the one of a single goroutine: nothing else holds the meeting meanwhile.
 // What happened to the meeting between its read and its hold is set in changedMeanwhile.
 func (f *fakeMeetings) HoldForRoom(ctx context.Context, id uuid.UUID, open func(ctx context.Context, held meeting.Meeting) error) (meeting.Meeting, error) {

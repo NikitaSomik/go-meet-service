@@ -159,10 +159,12 @@ func TestTheMeetingEndpointsAnswer401WithoutAGoodAccessToken(t *testing.T) {
 	workspaceID := newWorkspaceID()
 	endpoints := map[string]call{
 		"starting": {method: http.MethodPost, path: "/api/v1/meetings", contentType: "application/json", body: `{"workspace_id": "` + workspaceID + `"}`},
+		"listing":  {method: http.MethodGet, path: "/api/v1/meetings?filter[workspace_id]=" + workspaceID},
 		"reading":  {method: http.MethodGet, path: "/api/v1/meetings/" + uuid.NewV7().String()},
 		"joining":  {method: http.MethodPost, path: "/api/v1/meetings/" + uuid.NewV7().String() + "/join"},
 		"ending":   {method: http.MethodPost, path: "/api/v1/meetings/" + uuid.NewV7().String() + "/end"},
 		// Who the caller is comes before what they sent.
+		"listing with an empty filter":          {method: http.MethodGet, path: "/api/v1/meetings?filter[workspace_id]="},
 		"starting with a body that is not JSON": {method: http.MethodPost, path: "/api/v1/meetings", contentType: "text/plain", body: `workspace`},
 	}
 	tokens := map[string]func(t *testing.T, s *stand) call{
@@ -562,7 +564,7 @@ func TestAMethodAPathDoesNotTakeAnswers405AndNamesTheOneItTakes(t *testing.T) {
 		request   call
 		wantAllow string
 	}{
-		"listing meetings":   {call{method: http.MethodGet, path: "/api/v1/meetings"}, "POST"},
+		"deleting the list":  {call{method: http.MethodDelete, path: "/api/v1/meetings"}, "GET, POST"},
 		"deleting a meeting": {call{method: http.MethodDelete, path: "/api/v1/meetings/" + uuid.NewV7().String()}, "GET"},
 		"reading a join":     {call{method: http.MethodGet, path: "/api/v1/meetings/" + uuid.NewV7().String() + "/join"}, "POST"},
 		"reading an end":     {call{method: http.MethodGet, path: "/api/v1/meetings/" + uuid.NewV7().String() + "/end"}, "POST"},

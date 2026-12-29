@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Drives Meet through the monolith's nginx as a browser would: two users of the monolith,
-# a workspace, a meeting started, read, joined and ended, and the other user refused it.
+# a workspace, a meeting started, listed, read, joined and ended, and the other user refused it.
 # Prints each step; exits 1 at the first unexpected status.
 set -euo pipefail
 BASE=${BASE:-http://localhost}
@@ -38,8 +38,10 @@ workspace=$(id_of_body)
 expect 201 "start a meeting" -b "$WORK/host" -d "{\"workspace_id\":\"$workspace\"}" "$BASE/api/v1/meetings"
 meeting=$(id_of_body)
 expect 200 "read the meeting" -b "$WORK/host" "$BASE/api/v1/meetings/$meeting"
+expect 200 "list the workspace's open meetings" -g -b "$WORK/host" "$BASE/api/v1/meetings?filter[workspace_id]=$workspace&filter[status]=open"
 expect 200 "join the meeting" -b "$WORK/host" -X POST "$BASE/api/v1/meetings/$meeting/join"
 expect 404 "the stranger reads the meeting" -b "$WORK/stranger" "$BASE/api/v1/meetings/$meeting"
+expect 404 "the stranger lists them" -g -b "$WORK/stranger" "$BASE/api/v1/meetings?filter[workspace_id]=$workspace"
 expect 404 "the stranger starts one in the workspace" -b "$WORK/stranger" -d "{\"workspace_id\":\"$workspace\"}" "$BASE/api/v1/meetings"
 expect 204 "end the meeting" -b "$WORK/host" -X POST "$BASE/api/v1/meetings/$meeting/end"
 echo "workspace $workspace, meeting $meeting"

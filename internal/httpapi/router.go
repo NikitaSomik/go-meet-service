@@ -31,10 +31,11 @@ func NewRouter(
 	api := &meetings{tokens: tokens, starter: starter, reader: reader, joiner: joiner, ender: ender, webhooks: webhooks, logger: logger}
 	fromApplication := sentFrom(applicationOrigin, logger)
 	mux.Handle("POST "+meetingsPath, fromApplication(api.asUser(api.start)))
+	mux.Handle("GET "+meetingsPath, api.asUser(api.list))
 	mux.Handle("GET "+meetingsPath+"/{id}", api.asUser(api.read))
 	mux.Handle("POST "+meetingsPath+"/{id}/join", fromApplication(api.asUser(api.join)))
 	mux.Handle("POST "+meetingsPath+"/{id}/end", fromApplication(api.asUser(api.end)))
-	mux.Handle(meetingsPath, api.taking(http.MethodPost))
+	mux.Handle(meetingsPath, api.taking(http.MethodGet, http.MethodPost))
 	mux.Handle(meetingsPath+"/{id}", api.taking(http.MethodGet))
 	mux.Handle(meetingsPath+"/{id}/join", api.taking(http.MethodPost))
 	mux.Handle(meetingsPath+"/{id}/end", api.taking(http.MethodPost))

@@ -12,6 +12,246 @@
     ],
     "paths": {
         "/api/v1/meetings": {
+            "get": {
+                "operationId": "listMeetings",
+                "summary": "List the meetings of a workspace (paginated)",
+                "description": "Takes `view` in the workspace. The last started comes first. Parameters beside those named here are ignored.",
+                "parameters": [
+                    {
+                        "name": "filter",
+                        "in": "query",
+                        "required": true,
+                        "style": "deepObject",
+                        "explode": true,
+                        "schema": {
+                            "type": "object",
+                            "required": [
+                                "workspace_id"
+                            ],
+                            "properties": {
+                                "workspace_id": {
+                                    "type": "string",
+                                    "format": "uuid"
+                                },
+                                "status": {
+                                    "type": "string",
+                                    "enum": [
+                                        "open",
+                                        "ended"
+                                    ],
+                                    "description": "Without it, meetings of both"
+                                }
+                            }
+                        }
+                    },
+                    {
+                        "name": "page",
+                        "in": "query",
+                        "required": false,
+                        "style": "deepObject",
+                        "explode": true,
+                        "schema": {
+                            "type": "object",
+                            "properties": {
+                                "number": {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 10000,
+                                    "default": 1
+                                },
+                                "size": {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 100,
+                                    "default": 20
+                                }
+                            }
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "A page of the workspace's meetings; one past the last has none",
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/MeetingListDocument"
+                                },
+                                "example": {
+                                    "jsonapi": {
+                                        "version": "1.1"
+                                    },
+                                    "links": {
+                                        "first": "/api/v1/meetings?filter[workspace_id]=019a7c2e-5b1d-7c3a-9f4e-2a6b8c0d1e2f&filter[status]=open&page[number]=1&page[size]=20",
+                                        "last": "/api/v1/meetings?filter[workspace_id]=019a7c2e-5b1d-7c3a-9f4e-2a6b8c0d1e2f&filter[status]=open&page[number]=1&page[size]=20",
+                                        "prev": null,
+                                        "next": null
+                                    },
+                                    "data": [
+                                        {
+                                            "type": "meetings",
+                                            "id": "019a7c2e-9d41-7b0c-8a53-0f6e4d2c1b7a",
+                                            "attributes": {
+                                                "name": "Weekly sync",
+                                                "status": "open",
+                                                "limits": {
+                                                    "participants": 10,
+                                                    "minutes": 120
+                                                },
+                                                "created_at": "2026-11-14T10:00:00+00:00",
+                                                "ended_at": null,
+                                                "recorded": false,
+                                                "language": null,
+                                                "recording_state": null
+                                            },
+                                            "relationships": {
+                                                "workspace": {
+                                                    "data": {
+                                                        "type": "workspaces",
+                                                        "id": "019a7c2e-5b1d-7c3a-9f4e-2a6b8c0d1e2f"
+                                                    }
+                                                },
+                                                "creator": {
+                                                    "data": {
+                                                        "type": "users",
+                                                        "id": "7"
+                                                    }
+                                                }
+                                            },
+                                            "links": {
+                                                "self": "/api/v1/meetings/019a7c2e-9d41-7b0c-8a53-0f6e4d2c1b7a"
+                                            }
+                                        }
+                                    ],
+                                    "meta": {
+                                        "page": {
+                                            "current": 1,
+                                            "size": 20,
+                                            "total": 1,
+                                            "last": 1
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "The query cannot be decoded, such as `%zz` in a value",
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorDocument"
+                                },
+                                "example": {
+                                    "jsonapi": {
+                                        "version": "1.1"
+                                    },
+                                    "errors": [
+                                        {
+                                            "status": "400",
+                                            "detail": "Bad Request."
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "No `access_token` cookie, or a token that is expired, forged, not signed with RS256 or names no user, or one the monolith refuses, such as a token logged out",
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorDocument"
+                                },
+                                "example": {
+                                    "jsonapi": {
+                                        "version": "1.1"
+                                    },
+                                    "errors": [
+                                        {
+                                            "status": "401",
+                                            "detail": "Unauthorized."
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "The workspace does not exist or the user is not a member of it; the two are not told apart",
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorDocument"
+                                },
+                                "example": {
+                                    "jsonapi": {
+                                        "version": "1.1"
+                                    },
+                                    "errors": [
+                                        {
+                                            "status": "404",
+                                            "detail": "Not Found."
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "description": "`filter[workspace_id]` is missing, empty or not a UUID; `filter[status]` is empty or neither `open` nor `ended`; `page[number]` or `page[size]` is empty, not a whole number or out of its bounds. Every wrong parameter is refused, each by its name",
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorDocument"
+                                },
+                                "example": {
+                                    "jsonapi": {
+                                        "version": "1.1"
+                                    },
+                                    "errors": [
+                                        {
+                                            "status": "422",
+                                            "detail": "This value should not be blank.",
+                                            "source": {
+                                                "parameter": "filter[workspace_id]"
+                                            }
+                                        },
+                                        {
+                                            "status": "422",
+                                            "detail": "This value should be between 1 and 100.",
+                                            "source": {
+                                                "parameter": "page[size]"
+                                            }
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "The monolith is down, does not answer within 2 seconds or answers something unexpected; Meet never guesses a permission. The answer about a member is kept up to 15 minutes, 5 while the monolith's signals are lost, never past the access token's own expiry, and a refusal 30 seconds; a signal makes Meet forget it sooner. A member's access kept before the monolith went down still serves until it expires",
+                        "content": {
+                            "application/vnd.api+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorDocument"
+                                },
+                                "example": {
+                                    "jsonapi": {
+                                        "version": "1.1"
+                                    },
+                                    "errors": [
+                                        {
+                                            "status": "503",
+                                            "detail": "Service Unavailable."
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    }
+                }
+            },
             "post": {
                 "operationId": "startMeeting",
                 "summary": "Start a meeting in a workspace",
@@ -251,7 +491,7 @@
                         }
                     },
                     "503": {
-                        "description": "The monolith is down, does not answer within 2 seconds or answers something unexpected; Meet never guesses a permission. The answer about a member is kept 5 minutes, and a refusal 30 seconds: a member's access kept before the monolith went down still serves until it expires",
+                        "description": "The monolith is down, does not answer within 2 seconds or answers something unexpected; Meet never guesses a permission. The answer about a member is kept up to 15 minutes, 5 while the monolith's signals are lost, never past the access token's own expiry, and a refusal 30 seconds; a signal makes Meet forget it sooner. A member's access kept before the monolith went down still serves until it expires",
                         "content": {
                             "application/vnd.api+json": {
                                 "schema": {
@@ -383,7 +623,7 @@
                         }
                     },
                     "503": {
-                        "description": "The monolith is down, does not answer within 2 seconds or answers something unexpected; Meet never guesses a permission. The answer about a member is kept 5 minutes, and a refusal 30 seconds: a member's access kept before the monolith went down still serves until it expires",
+                        "description": "The monolith is down, does not answer within 2 seconds or answers something unexpected; Meet never guesses a permission. The answer about a member is kept up to 15 minutes, 5 while the monolith's signals are lost, never past the access token's own expiry, and a refusal 30 seconds; a signal makes Meet forget it sooner. A member's access kept before the monolith went down still serves until it expires",
                         "content": {
                             "application/vnd.api+json": {
                                 "schema": {
@@ -924,6 +1164,100 @@
                     }
                 }
             },
+            "MeetingListDocument": {
+                "type": "object",
+                "required": [
+                    "jsonapi",
+                    "links",
+                    "data",
+                    "meta"
+                ],
+                "properties": {
+                    "jsonapi": {
+                        "$ref": "#/components/schemas/JsonApiObject"
+                    },
+                    "links": {
+                        "type": "object",
+                        "required": [
+                            "first",
+                            "last",
+                            "prev",
+                            "next"
+                        ],
+                        "properties": {
+                            "first": {
+                                "type": "string",
+                                "description": "A path with its query"
+                            },
+                            "last": {
+                                "type": "string",
+                                "description": "A path with its query"
+                            },
+                            "prev": {
+                                "oneOf": [
+                                    {
+                                        "type": "string"
+                                    },
+                                    {
+                                        "type": "null"
+                                    }
+                                ],
+                                "description": "`null` on the first page; from past the last page it leads to the last"
+                            },
+                            "next": {
+                                "oneOf": [
+                                    {
+                                        "type": "string"
+                                    },
+                                    {
+                                        "type": "null"
+                                    }
+                                ],
+                                "description": "`null` on the last page and past it"
+                            }
+                        }
+                    },
+                    "data": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/Meeting"
+                        }
+                    },
+                    "meta": {
+                        "type": "object",
+                        "required": [
+                            "page"
+                        ],
+                        "properties": {
+                            "page": {
+                                "type": "object",
+                                "required": [
+                                    "current",
+                                    "size",
+                                    "total",
+                                    "last"
+                                ],
+                                "properties": {
+                                    "current": {
+                                        "type": "integer"
+                                    },
+                                    "size": {
+                                        "type": "integer"
+                                    },
+                                    "total": {
+                                        "type": "integer",
+                                        "description": "How many meetings there are on all the pages"
+                                    },
+                                    "last": {
+                                        "type": "integer",
+                                        "description": "The number of the last page; 1 when there are no meetings"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
             "Meeting": {
                 "type": "object",
                 "required": [
@@ -1177,6 +1511,10 @@
                             "pointer": {
                                 "type": "string",
                                 "description": "A JSON Pointer to a value in the request body"
+                            },
+                            "parameter": {
+                                "type": "string",
+                                "description": "The name of a query parameter"
                             },
                             "header": {
                                 "type": "string",

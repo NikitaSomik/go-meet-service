@@ -1,5 +1,5 @@
-// Package meeting is Meet's domain: a meeting, who may start, read, join and end it, and what
-// the domain needs from the monolith, from LiveKit and from its storage.
+// Package meeting is Meet's domain: a meeting, who may start, list, read, join and end it,
+// and what the domain needs from the monolith, from LiveKit and from its storage.
 package meeting
 
 import (
