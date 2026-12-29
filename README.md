@@ -22,7 +22,7 @@ Meet's own records are in [docs/adr](docs/adr/README.md):
 | Question | Answer | Record |
 |---|---|---|
 | How does Meet use LiveKit? | Through a port in Meet's words, with one adapter on LiveKit's SDK; one room per meeting, created on the first join | [0001](docs/adr/0001-livekit-carries-the-media-behind-a-port.md) |
-| When is a meeting over? | It is `open`, then `ended` for good: by its creator, by its time limit, or when LiveKit reports that its room has finished | [0002](docs/adr/0002-a-meeting-is-open-then-ended.md) |
+| When is a meeting over? | It is `open`, then `ended` for good: by its creator, by its time limit, when LiveKit reports that its room has finished, or 15 minutes after its start when nobody has joined | [0002](docs/adr/0002-a-meeting-is-open-then-ended.md) |
 | How does the database change? | By SQL files built into the binary and applied by `meet migrate` before a new version serves; Meet does not migrate when it starts | [0003](docs/adr/0003-migrations-are-sql-files-applied-by-meet-migrate.md) |
 | How often does Meet ask the monolith? | Once per access token and workspace in 15 minutes: Meet keeps the answer in memory and forgets it on the monolith's signal; 5 minutes while the signals are lost | [0004](docs/adr/0004-meet-keeps-a-members-access-in-memory-and-forgets-it-on-a-signal.md) |
 | Is a meeting recorded? | When its creator chooses so: LiveKit then records each participant's audio, one file per audio track, into the platform's S3 storage, Meet keeps which file is whose and when it began, and hands the recording to Transcript once the meeting has ended, until Transcript takes it | [0005](docs/adr/0005-the-creator-may-record-a-meeting-and-meet-hands-the-recording-to-transcript.md) |
@@ -79,7 +79,8 @@ flowchart LR
 ## What is here now
 
 A member starts a meeting, members find it in the list, read it and join it, and it ends: when its creator ends
-it, when its minutes are up, or when everyone has left.
+it, when its minutes are up, when everyone has left, or when nobody has joined it within 15
+minutes.
 
 | Endpoint | What it does |
 |---|---|
@@ -117,8 +118,11 @@ A meeting with a limit of minutes is ended by Meet when they are up, counted fro
 start, and its room is closed. Meet looks for such meetings every ten seconds and once
 when it starts, so a meeting ends at most ten seconds late, and one that ran out while Meet
 was down ends at the start; while LiveKit does not answer it may be some seconds more. A
-meeting without limits ends only by its creator or when LiveKit closes its room, which it
-does once everyone has left.
+meeting without limits ends by its creator or when LiveKit closes its room, which it does
+once everyone has left.
+
+A meeting nobody has joined within 15 minutes of its start is ended by the same round, with
+limits or without. LiveKit is not asked: there is no room before the first join.
 
 The same round, every ten seconds and at once when a participant's audio track appears in a
 recorded meeting, sees each such track to its file. A track is `waiting` until LiveKit

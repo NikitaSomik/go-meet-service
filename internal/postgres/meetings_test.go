@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/nikitasomik/go-meet-service/internal/meeting"
 	"github.com/nikitasomik/go-meet-service/internal/postgres"
+	"github.com/nikitasomik/go-meet-service/internal/postgrestest"
 )
 
 // Long enough for a hold that is expected to get the meeting, under the race detector.
@@ -597,6 +599,55 @@ func TestOutOfTimeGivesTheOpenMeetingsWhoseMinutesHaveRunOut(t *testing.T) {
 		}
 		if isGiven && (got.Status != meeting.StatusOpen || !reflect.DeepEqual(got.Limits, c.limits) || !got.CreatedAt.Equal(c.startedAt)) {
 			t.Errorf("a meeting %s: given as %+v, want it as it was added", name, got)
+		}
+	}
+}
+
+func TestNotJoinedStartedByGivesTheOpenMeetingsNobodyJoined(t *testing.T) {
+	t.Parallel()
+	meetings := postgres.NewMeetings(postgrestest.EmptyTables(t, migratedDatabase(t)), holdsWaitAtMost)
+	at := time.Date(2126, time.November, 14, 10, 0, 0, 0, time.UTC)
+
+	cases := map[string]struct {
+		startedAt     time.Time
+		joined, ended bool
+		want          bool
+	}{
+		"started at the moment":           {startedAt: at, want: true},
+		"started long before":             {startedAt: at.Add(-72 * time.Hour), want: true},
+		"started a millisecond after":     {startedAt: at.Add(time.Millisecond), want: false},
+		"started long before and joined":  {startedAt: at.Add(-72 * time.Hour), joined: true, want: false},
+		"started long before, then ended": {startedAt: at.Add(-72 * time.Hour), ended: true, want: false},
+	}
+	added := map[string]meeting.Meeting{}
+	for name, c := range cases {
+		m := openMeeting(nil)
+		m.CreatedAt = c.startedAt
+		if err := meetings.Add(t.Context(), m); err != nil {
+			t.Fatalf("Add: %v", err)
+		}
+		if c.joined {
+			if _, err := meetings.HoldForRoom(t.Context(), m.ID, func(context.Context, meeting.Meeting) error { return nil }); err != nil {
+				t.Fatalf("HoldForRoom: %v", err)
+			}
+		}
+		if c.ended {
+			if _, err := meetings.HoldToEnd(t.Context(), m.ID, endsAt(c.startedAt.Add(time.Minute))); err != nil {
+				t.Fatalf("HoldToEnd: %v", err)
+			}
+		}
+		added[name] = m
+	}
+
+	notJoined, err := meetings.NotJoinedStartedBy(t.Context(), at)
+	if err != nil {
+		t.Fatalf("NotJoinedStartedBy: %v", err)
+	}
+
+	for name, c := range cases {
+		isGiven := slices.ContainsFunc(notJoined, func(given meeting.Meeting) bool { return given.ID == added[name].ID })
+		if isGiven != c.want {
+			t.Errorf("a meeting %s: given: %t, want %t", name, isGiven, c.want)
 		}
 	}
 }

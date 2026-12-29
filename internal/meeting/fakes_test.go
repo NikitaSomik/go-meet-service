@@ -54,6 +54,8 @@ type fakeMeetings struct {
 	// changedMeanwhile, when set, is what another request did to a meeting after this one
 	// read it.
 	changedMeanwhile func(*meeting.Meeting)
+	// heldTooLong is a meeting another request does not let go of.
+	heldTooLong uuid.UUID
 }
 
 func (f *fakeMeetings) Add(_ context.Context, started meeting.Meeting) error {
@@ -122,6 +124,9 @@ func (f *fakeMeetings) HoldToEnd(
 	id uuid.UUID,
 	end func(ctx context.Context, held meeting.Meeting) (meeting.Meeting, error),
 ) (meeting.Meeting, error) {
+	if id == f.heldTooLong {
+		return meeting.Meeting{}, meeting.ErrHeldTooLong
+	}
 	held, err := f.Find(ctx, id)
 	if err != nil {
 		return meeting.Meeting{}, err
@@ -155,6 +160,21 @@ func (f *fakeMeetings) OutOfTime(_ context.Context, at time.Time) ([]meeting.Mee
 	}
 	slices.SortFunc(outOfTime, func(a, b meeting.Meeting) int { return a.CreatedAt.Compare(b.CreatedAt) })
 	return outOfTime, nil
+}
+
+// NotJoinedStartedBy gives them in the order they were started, as OutOfTime does.
+func (f *fakeMeetings) NotJoinedStartedBy(_ context.Context, startedAt time.Time) ([]meeting.Meeting, error) {
+	if f.failed {
+		return nil, errStorageFailed
+	}
+	var notJoined []meeting.Meeting
+	for _, kept := range f.kept {
+		if kept.Status == meeting.StatusOpen && !kept.HasRoom && !kept.CreatedAt.After(startedAt) {
+			notJoined = append(notJoined, kept)
+		}
+	}
+	slices.SortFunc(notJoined, func(a, b meeting.Meeting) int { return a.CreatedAt.Compare(b.CreatedAt) })
+	return notJoined, nil
 }
 
 // fakeRooms opens and closes rooms as LiveKit would and remembers for which meetings;

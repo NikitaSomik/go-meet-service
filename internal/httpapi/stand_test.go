@@ -128,7 +128,8 @@ func newStandStartingAt(t *testing.T, now time.Time, answersWithin, meetingIsWai
 	return newStandOn(t, sharedDatabase(t), now, answersWithin, meetingIsWaitedForAtMost)
 }
 
-// newStandWithTablesOfItsOwn is for a test that stores tracks to record.
+// newStandWithTablesOfItsOwn is for a test that stores tracks to record or runs a whole
+// round.
 func newStandWithTablesOfItsOwn(t *testing.T) *stand {
 	t.Helper()
 	return newStandOn(t, postgrestest.EmptyTables(t, sharedDatabase(t)), tenOClock(), monolithAnswersWithin, meetingIsWaitedForAtMost)

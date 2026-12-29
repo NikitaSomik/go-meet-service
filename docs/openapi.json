@@ -812,7 +812,7 @@
             "post": {
                 "operationId": "endMeeting",
                 "summary": "End a meeting",
-                "description": "Only the creator of the meeting ends it, and no request body is taken. Meet closes the meeting's room in LiveKit, which disconnects whoever is in it, and marks the meeting `ended` at that moment, for good. A meeting nobody joined has no room and ends without LiveKit. A meeting also ends without this call: when its limit of minutes is up, within ten seconds, and when LiveKit reports that its room has finished, which it does once everyone has left.",
+                "description": "Only the creator of the meeting ends it, and no request body is taken. Meet closes the meeting's room in LiveKit, which disconnects whoever is in it, and marks the meeting `ended` at that moment, for good. A meeting nobody joined has no room and ends without LiveKit. A meeting also ends without this call: when its limit of minutes is up, within ten seconds, when nobody has joined it within 15 minutes of its start, and when LiveKit reports that its room has finished, which it does once everyone has left.",
                 "parameters": [
                     {
                         "name": "id",
@@ -892,7 +892,7 @@
                         }
                     },
                     "409": {
-                        "description": "The meeting has ended already, by its creator, its time limit or LiveKit; an ended meeting is not ended again and keeps the moment of its first end",
+                        "description": "The meeting has ended already, by its creator, its time limit or LiveKit, or because nobody had joined it; an ended meeting is not ended again and keeps the moment of its first end",
                         "content": {
                             "application/vnd.api+json": {
                                 "schema": {
@@ -1334,7 +1334,7 @@
                                         "type": "null"
                                     }
                                 ],
-                                "description": "When the meeting ended: its creator ended it, its minutes ran out, or LiveKit reported its room finished. `null` while the meeting is open"
+                                "description": "When the meeting ended: its creator ended it, its minutes ran out, LiveKit reported its room finished, or nobody joined it within 15 minutes of its start. `null` while the meeting is open"
                             },
                             "recorded": {
                                 "type": "boolean",

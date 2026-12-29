@@ -13,8 +13,8 @@ and are not redefined here.
 
 **Meeting**:
 A video call inside one workspace, started by a member and joined by its members. It is
-`open` until it ends, then `ended`: by its creator, when its minutes are up, or when
-LiveKit reports that its room has finished.
+`open` until it ends, then `ended`: by its creator, when its minutes are up, when
+LiveKit reports that its room has finished, or when nobody has joined it within 15 minutes.
 _Avoid_: call (in code), conference, session, room
 
 **Creator**:
@@ -81,8 +81,8 @@ _Avoid_: expired, timed out, overdue
 
 **Round**:
 What Meet does by itself every ten seconds, and at once when an audio track to record is
-published, one at a time: it ends the meetings out of time and sees the recorded tracks to
-their files.
+published, one at a time: it ends the meetings out of time and those nobody has joined,
+and sees the recorded tracks to their files.
 _Avoid_: job, cron, poll, sweep
 
 **Webhook**:
