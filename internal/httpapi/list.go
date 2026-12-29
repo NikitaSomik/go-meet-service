@@ -11,6 +11,8 @@ import (
 	"github.com/nikitasomik/go-meet-service/internal/meeting"
 )
 
+var errQueryNotDecoded = errors.New("the query cannot be decoded")
+
 const (
 	workspaceParameter  = "filter[workspace_id]"
 	statusParameter     = "filter[status]"
@@ -27,7 +29,12 @@ const (
 )
 
 func (m *meetings) list(w http.ResponseWriter, r *http.Request, token meeting.AccessToken) {
-	asked, err := listAskedIn(r.URL.Query())
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		refuse(w, r, m.logger, fmt.Errorf("%w: %w", errQueryNotDecoded, err))
+		return
+	}
+	asked, err := listAskedIn(query)
 	if err != nil {
 		refuse(w, r, m.logger, err)
 		return

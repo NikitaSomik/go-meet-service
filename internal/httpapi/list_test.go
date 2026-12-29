@@ -219,6 +219,28 @@ func TestListingMeetingsAnswers422ToParametersThatAreNotRight(t *testing.T) {
 	}
 }
 
+func TestListingMeetingsAnswers400ToAQueryThatCannotBeDecoded(t *testing.T) {
+	t.Parallel()
+
+	for name, broken := range map[string]string{
+		"a status":                       "&filter[status]=%zz",
+		"a size":                         "&page[size]=%zz",
+		"a parameter Meet does not know": "&sort=%zz",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := newStand(t)
+
+			got := s.listMeetings(t, s.tokenOf(t, owner), "filter[workspace_id]="+newWorkspaceID()+broken)
+
+			assertAnswer(t, got, http.StatusBadRequest, errorDocument("400", "Bad Request."))
+			if asked := s.monolith.timesAsked(); asked != 0 {
+				t.Errorf("the monolith was asked %d times, want 0", asked)
+			}
+		})
+	}
+}
+
 func TestListingMeetingsTakesParametersEncodedAsABrowserSendsThem(t *testing.T) {
 	t.Parallel()
 	s := newStand(t)

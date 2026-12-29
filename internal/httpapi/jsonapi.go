@@ -112,7 +112,7 @@ func refusalOf(err error) (status int, refusal errorObject) {
 		}
 	case errors.As(err, &bodyTooLarge):
 		return http.StatusRequestEntityTooLarge, errorObject{Detail: "Content Too Large."}
-	case errors.Is(err, errBodyNotAJSONObject), errors.Is(err, meeting.ErrWebhookNotRead):
+	case errors.Is(err, errBodyNotAJSONObject), errors.Is(err, errQueryNotDecoded), errors.Is(err, meeting.ErrWebhookNotRead):
 		return http.StatusBadRequest, errorObject{Detail: "Bad Request."}
 	default:
 		return http.StatusInternalServerError, errorObject{Detail: "Server Error."}
