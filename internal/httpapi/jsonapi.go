@@ -189,6 +189,9 @@ func writeDocument(w http.ResponseWriter, r *http.Request, logger *slog.Logger, 
 		return
 	}
 	w.Header().Set("Content-Type", jsonAPIMediaType)
+	if w.Header().Get("Cache-Control") == "" {
+		w.Header().Set("Cache-Control", "no-cache, private")
+	}
 	w.WriteHeader(status)
 	// A failed write means the client has gone; there is nobody left to tell.
 	_, _ = w.Write(body)

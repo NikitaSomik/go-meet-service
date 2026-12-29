@@ -80,6 +80,9 @@ func TestListingMeetingsAnswers200WithThePageItsLinksAndTheTotal(t *testing.T) {
 			got := s.listMeetings(t, s.tokenOf(t, reader), "filter[workspace_id]="+workspaceID+"&filter[status]=open&page[number]=2&page[size]=1")
 
 			assertAnswer(t, got, http.StatusOK, want)
+			if cacheControl := got.header.Get("Cache-Control"); cacheControl != "no-cache, private" {
+				t.Errorf("got Cache-Control %q, want the monolith's: the answer is the user's own", cacheControl)
+			}
 		})
 	}
 }
