@@ -25,7 +25,7 @@ services:
       retries: 10
 
   egress:
-    image: livekit/egress:v1.15.0
+    image: livekit/egress:v1.16.0
     restart: unless-stopped
     environment:
       EGRESS_CONFIG_BODY: |
